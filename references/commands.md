@@ -1,0 +1,150 @@
+# Commands for the copilot-max-review skill
+
+The shell blocks SKILL.md points to. Written for zsh and checked with `zsh -n`; they need `gh`, `git`, `jq` and `python3`. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.zsh` at the start of every block.
+
+## Gather inputs (SKILL.md section 2)
+
+```zsh
+REVIEW_ROOT=<absolute path from your copilot-max-review config>
+OWNER=<owner> REPO=<repo> N=<number>          # the PR to review
+: ${REVIEW_ROOT:?} ${OWNER:?} ${REPO:?} ${N:?}
+[[ $REVIEW_ROOT == /* && $N == <-> ]] || { echo 'fill in the placeholders above'; exit 1; }
+J=$REVIEW_ROOT/pr-$N-review; mkdir -p $J/{evidence,review,notes}
+gh pr view $N -R $OWNER/$REPO --json number,title,url,author,body,labels,isDraft,state,baseRefName,baseRefOid,headRefName,headRefOid,headRepositoryOwner,headRepository,maintainerCanModify,mergeable,mergeStateStatus,reviewDecision,files,commits,closingIssuesReferences > $J/evidence/pr.json
+HEAD=$(jq -r .headRefOid $J/evidence/pr.json)
+# Persistent clone at the exact head: full files, callers, history, builds
+[ -d $J/clone ] || git clone --filter=blob:none https://github.com/$OWNER/$REPO.git $J/clone
+git -C $J/clone fetch origin && git -C $J/clone fetch origin --force "pull/$N/head:pr-$N"
+git -C $J/clone checkout --detach $HEAD
+BASE=$(git -C $J/clone merge-base origin/$(jq -r .baseRefName $J/evidence/pr.json) $HEAD)
+git -C $J/clone diff --stat $BASE $HEAD
+gh pr diff $N -R $OWNER/$REPO > $J/evidence/pr-${HEAD:0:8}.diff   # if it fails on a huge PR: git -C $J/clone diff $BASE $HEAD > $J/evidence/pr-${HEAD:0:8}.diff
+print -r -- "OWNER=$OWNER REPO=$REPO N=$N J=$J HEAD=$HEAD BASE=$BASE" > $J/env.zsh
+# Every review, inline comment and conversation comment, from all reviewers (Copilot: filter on is_copilot_code_review)
+gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/reviews?per_page=100"  | jq 'add' > $J/evidence/reviews.json
+gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/comments?per_page=100" | jq 'add' > $J/evidence/inline-comments.json
+gh api --paginate --slurp "repos/$OWNER/$REPO/issues/$N/comments?per_page=100" | jq 'add' > $J/evidence/issue-comments.json
+# Threads with resolution state
+gh api graphql --paginate --slurp -F owner=$OWNER -F repo=$REPO -F n=$N -f query='
+query($owner:String!,$repo:String!,$n:Int!,$endCursor:String){repository(owner:$owner,name:$repo){pullRequest(number:$n){
+ reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor}
+  nodes{id isResolved resolutionReason isOutdated path line originalLine startLine diffSide startDiffSide subjectType resolvedBy{login}
+   comments(first:100){nodes{databaseId author{login} createdAt url commit{oid} body}}}}}}}' \
+ | jq '[.[].data.repository.pullRequest.reviewThreads.nodes[]]' > $J/evidence/review-threads.json
+# Linked issues (also scan the body for "Fixes #N" and plain "#N")
+for i in $(jq -r '.closingIssuesReferences[].number' $J/evidence/pr.json); do
+  gh issue view $i -R $OWNER/$REPO --json number,title,body,comments > $J/evidence/issue-$i.json; done
+# CI at the head; read the logs of failures, not just the conclusion
+gh pr checks $N -R $OWNER/$REPO > $J/evidence/checks.txt
+gh api --paginate --slurp "repos/$OWNER/$REPO/commits/$HEAD/check-runs?per_page=100" | jq '[.[].check_runs[]]' > $J/evidence/check-runs.json
+# gh run view <run-id> -R $OWNER/$REPO --log-failed > $J/evidence/ci-failed-<run-id>.log
+# Changed dependencies with advisories and licenses (coverage of .NET manifests was partial in our tests)
+gh api "repos/$OWNER/$REPO/dependency-graph/compare/$BASE...$HEAD" > $J/evidence/dependency-diff.json
+```
+
+## Post, link, reply, resolve (SKILL.md section 6c)
+
+```zsh
+source <absolute J>/env.zsh; K=<round>
+RD=$J/review/round-$K       # body.md and comments.json drafted by the report agent, edited by the judgment model
+# comments.json: [{"path":"src/a.cs","line":51,"side":"RIGHT","body":"..."},
+#                 {"path":"src/a.cs","start_line":49,"start_side":"RIGHT","line":51,"side":"RIGHT","body":"..."}]
+# side "LEFT" (deleted lines) uses BASE line numbers; the check below covers RIGHT lines only.
+AUTHOR=$(jq -r .author.login $J/evidence/pr.json); [ "$AUTHOR" = "$(gh api user --jq .login)" ] && echo "own PR: event COMMENT only"
+gh api --paginate "repos/$OWNER/$REPO/pulls/$N/reviews" --jq '.[]|select(.state=="PENDING")|.id'   # must print nothing
+[ "$(gh pr view $N -R $OWNER/$REPO --json headRefOid --jq .headRefOid)" = "$HEAD" ] || echo "HEAD MOVED: re-review the delta first"
+python3 -I - $J/evidence/pr-${HEAD:0:8}.diff $RD/comments.json <<'PY'   # every comment must print OK
+import json, re, sys
+hunks, path = {}, None
+for l in open(sys.argv[1], encoding='utf-8'):
+    if l.startswith('+++ '): path = l[6:].rstrip('\n') if l.startswith('+++ b/') else None
+    m = re.match(r'@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@', l)
+    if m and path: s = int(m[1]); hunks.setdefault(path, []).append((s, s + int(m[2] or 1) - 1))
+for c in json.load(open(sys.argv[2])):
+    lo = c.get('start_line', c['line'])
+    ok = any(a <= lo and c['line'] <= b for a, b in hunks.get(c['path'], []))
+    print('OK ' if ok else 'NOT IN DIFF ', c['path'], lo, c['line'])
+PY
+jq -n --arg c "$HEAD" --arg e COMMENT --rawfile b $RD/body.md --slurpfile cs $RD/comments.json \
+  '{commit_id:$c, event:$e, body:$b, comments:$cs[0]}' > $RD/review.json
+gh api -X POST "repos/$OWNER/$REPO/pulls/$N/reviews" --input $RD/review.json > $RD/posted.json
+RID=$(jq -r .id $RD/posted.json)
+gh api --paginate "repos/$OWNER/$REPO/pulls/$N/reviews/$RID/comments" --jq '.[]|[.id,.html_url,.path,.line]|@tsv' > $RD/posted-comments.tsv
+# Write body-linked.md with each title linked to its html_url, then update the body in place:
+gh api -X PUT "repos/$OWNER/$REPO/pulls/$N/reviews/$RID" -F body=@$RD/body-linked.md
+# Reply inside an existing thread (any reviewer's), never as a PR conversation comment. <comment-id> must be the
+# thread's FIRST comment (replies to replies are not supported). Write the text to a file: "!" and "'" break inline quoting.
+gh api -X POST "repos/$OWNER/$REPO/pulls/$N/comments/<comment-id>/replies" -F body=@$RD/reply-<comment-id>.md
+# Resolve one of YOUR threads once verified fixed or withdrawn (thread id from review-threads.json). The input also
+# accepts resolutionReason: ADDRESSED | WONT_FIX | INVALID (introspection; untested here).
+TID=$(jq -r --argjson c <comment-id> '.[]|select(any(.comments.nodes[]; .databaseId==$c))|.id' $J/evidence/review-threads.json)
+gh api graphql -f id=$TID -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
+```
+
+## Watcher (SKILL.md section 7)
+
+A background shell costs no model tokens while it waits. Launch it from the orchestrating session as a background job with no `BUDGET`; it exits when there is something to do. Inside a workflow, a command-runner agent calls it in a loop as `timeout 270 zsh $J/notes/watch.zsh ... 240`: each call returns within about 4.5 minutes, so the prompt cache stays warm. Exit 3 means "nothing yet": call it again. Exit 0 means a new round is due, or the PR is closed.
+
+`gh event listen` (checked with gh 2.106.1, `gh event listen --help`, 2026-12-05) exits 8 on timeout and does not replay earlier events, so each pass re-reads the PR state. After any other failure the pass sleeps 20 seconds. The 15-minute quiet period (no new push or comment) is kept in `$LOG.pending` (`<head> <epoch first seen>`), so they carry over between calls. A newer head restarts them.
+
+```zsh
+cat > $J/notes/watch.zsh <<'EOF'
+OWNER=$1 REPO=$2 N=$3 LAST=$4 SINCE=$5 LOG=$6 BUDGET=${7:-0}
+URL=https://github.com/$OWNER/$REPO/pull/$N; ME=$(gh api user --jq .login); START=$(date +%s); PENDING=$LOG.pending
+COUNT_HUMANS='[.[][]|select(.user.login!=$me and .user.type!="Bot")]|length'   # author and maintainers, not us or bots
+while true; do
+  T=180; if [ $BUDGET -gt 0 ]; then T=$(( BUDGET - ($(date +%s) - START) )); [ $T -gt 180 ] && T=180; [ $T -lt 10 ] && T=10; fi
+  gh event listen --resource $URL --timeout ${T}s --event com.github.pull_request.head.changed.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.review.submitted.v1 >/dev/null 2>&1
+  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep 20
+  read H S <<< "$(gh pr view $N -R $OWNER/$REPO --json headRefOid,state --jq '.headRefOid+" "+.state')"
+  R=$(gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/comments?since=$SINCE&per_page=100" | jq --arg me $ME "$COUNT_HUMANS")
+  C=$(gh api --paginate --slurp "repos/$OWNER/$REPO/issues/$N/comments?since=$SINCE&per_page=100" | jq --arg me $ME "$COUNT_HUMANS")
+  echo "$(date -u +%FT%TZ) head=$H state=$S thread-replies=$R conversation=$C" >> $LOG
+  [ "$S" != OPEN ] && { rm -f $PENDING; exit 0; }
+  NOW=$(date +%s)
+  if [ "$H" != "$LAST" ] || [ $((R + C)) -gt 0 ]; then   # authors push and reply in bursts: wait for 15 quiet minutes
+    read PH PT < $PENDING 2>/dev/null
+    if [ "$PH" != "$H" ]; then PT=$NOW; echo "$H $PT" > $PENDING; fi
+    [ $((NOW - PT)) -ge 900 ] && { rm -f $PENDING; exit 0; }
+  fi
+  [ $BUDGET -gt 0 ] && [ $((NOW - START)) -ge $BUDGET ] && exit 3
+done
+EOF
+# zsh $J/notes/watch.zsh $OWNER $REPO $N <last reviewed sha> <ISO time of our last post> $J/notes/WATCH.md [BUDGET seconds]
+```
+
+## Loop wait (SKILL.md section 8, step 6)
+
+After a push in the CoPilot Max Review Loop, a command-runner agent calls this in a loop as `timeout 270 zsh $J/notes/loop-wait.zsh ... 240` until it exits 0. Exit 3 means "nothing yet": call it again. Exit 0 means CI at the head has finished (green or not: read `gh pr checks`) and one of these holds:
+- Copilot's review of the head has arrived.
+- No Copilot review is expected (`EXPECT_COPILOT=no`).
+- `EXPECT_COPILOT=yes` and none arrived within the cap after CI finished (default 20 minutes, the p90 of a Max review).
+
+Choose `EXPECT_COPILOT`:
+- `yes` when a ruleset or "Review new pushes" reviews every push and something still pays for it: credits remain, an additional usage budget has room left, or the organization pays ([GitHub docs](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/code-review)).
+- `no` otherwise: no review comes then, and the loop never waits for one.
+
+Checks that haven't registered yet count as pending, so a repo with no CI never exits 0: don't use this script there.
+
+```zsh
+cat > $J/notes/loop-wait.zsh <<'EOF'
+OWNER=$1 REPO=$2 N=$3 HEAD=$4 EXPECT_COPILOT=$5 BUDGET=$6 COPILOT_CAP=${7:-1200}
+URL=https://github.com/$OWNER/$REPO/pull/$N; START=$(date +%s); CI_DONE_FILE=${0:A}.${HEAD:0:8}.ci-done   # keeps the cap across calls
+while true; do
+  read ALL PENDING <<< "$(gh pr checks $N -R $OWNER/$REPO --json bucket --jq '"\(length) \([.[]|select(.bucket=="pending")]|length)"' 2>/dev/null)"
+  REVIEWS=$(gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/reviews?per_page=100" | jq --arg h $HEAD '[.[][]|select(.is_copilot_code_review and .commit_id==$h)]|length')
+  NOW=$(date +%s); CI_DONE=no; [ "${ALL:-0}" -gt 0 ] && [ "${PENDING:-1}" -eq 0 ] && CI_DONE=yes
+  if [ $CI_DONE = yes ]; then [ -f $CI_DONE_FILE ] || echo $NOW > $CI_DONE_FILE; read CI_DONE_AT < $CI_DONE_FILE; else rm -f $CI_DONE_FILE; fi
+  echo "$(date -u +%FT%TZ) checks=${ALL:-0} pending=${PENDING:-?} ci-done=$CI_DONE copilot-reviews-at-head=${REVIEWS:-0}"
+  if [ $CI_DONE = yes ]; then
+    if [ "$EXPECT_COPILOT" = no ] || [ "${REVIEWS:-0}" -gt 0 ]; then rm -f $CI_DONE_FILE; exit 0; fi
+    if [ $((NOW - CI_DONE_AT)) -ge $COPILOT_CAP ]; then echo "no Copilot review within ${COPILOT_CAP}s of CI finishing: treating it as none"; rm -f $CI_DONE_FILE; exit 0; fi
+  fi
+  [ $((NOW - START)) -ge $BUDGET ] && exit 3
+  T=$(( BUDGET - (NOW - START) )); [ $T -gt 180 ] && T=180; [ $T -lt 10 ] && T=10
+  gh event listen --resource $URL --timeout ${T}s --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1 >/dev/null 2>&1
+  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep 20
+done
+EOF
+# zsh $J/notes/loop-wait.zsh $OWNER $REPO $N $HEAD yes|no 240 [cap seconds]
+```
