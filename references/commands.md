@@ -1,14 +1,20 @@
 # Commands for the copilot-max-review skill
 
-The shell blocks SKILL.md points to. Written for zsh and checked with `zsh -n`; they need `gh`, `git`, `jq` and `python3`. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.zsh` at the start of every block.
+The shell blocks SKILL.md points to. Written for bash (3.2 or later, so the macOS system bash works) and checked with `bash -n`; they need `gh`, `git`, `jq` and `python3`. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
+
+On Windows:
+- Run every block in Git Bash: Claude Code's Bash tool, or `"C:/Program Files/Git/bin/bash.exe"`. Never use PowerShell's `bash`: that is WSL, with its own `gh` sign-in and its own paths.
+- Give `REVIEW_ROOT` as a drive path with forward slashes (`C:/Users/<you>/reviews`). Git Bash and the Windows programs (`gh`, `jq`, `python3`, `git`) all read it as it is, with no path conversion.
+- Windows `jq` writes CRLF line ends, which break `$(...)` and `for` loops. Each block and script starts with a line that makes `jq` add `-b` (LF output) under Git Bash and Cygwin only, and `env.sh` carries the same line.
 
 ## Gather inputs (SKILL.md section 2)
 
-```zsh
+```bash
+case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac   # Windows jq: LF output
 REVIEW_ROOT=<absolute path from your copilot-max-review config>
 OWNER=<owner> REPO=<repo> N=<number>          # the PR to review
 : ${REVIEW_ROOT:?} ${OWNER:?} ${REPO:?} ${N:?}
-[[ $REVIEW_ROOT == /* && $N == <-> ]] || { echo 'fill in the placeholders above'; exit 1; }
+[[ ( $REVIEW_ROOT == /* || $REVIEW_ROOT =~ ^[A-Za-z]:/ ) && $N =~ ^[0-9]+$ ]] || { echo 'fill in the placeholders above'; exit 1; }
 J=$REVIEW_ROOT/pr-$N-review; mkdir -p $J/{evidence,review,notes}
 gh pr view $N -R $OWNER/$REPO --json number,title,url,author,body,labels,isDraft,state,baseRefName,baseRefOid,headRefName,headRefOid,headRepositoryOwner,headRepository,maintainerCanModify,mergeable,mergeStateStatus,reviewDecision,files,commits,closingIssuesReferences > $J/evidence/pr.json
 HEAD=$(jq -r .headRefOid $J/evidence/pr.json)
@@ -19,7 +25,7 @@ git -C $J/clone checkout --detach $HEAD
 BASE=$(git -C $J/clone merge-base origin/$(jq -r .baseRefName $J/evidence/pr.json) $HEAD)
 git -C $J/clone diff --stat $BASE $HEAD
 gh pr diff $N -R $OWNER/$REPO > $J/evidence/pr-${HEAD:0:8}.diff   # if it fails on a huge PR: git -C $J/clone diff $BASE $HEAD > $J/evidence/pr-${HEAD:0:8}.diff
-print -r -- "OWNER=$OWNER REPO=$REPO N=$N J=$J HEAD=$HEAD BASE=$BASE" > $J/env.zsh
+printf '%s\n' "OWNER=$OWNER REPO=$REPO N=$N J=$J HEAD=$HEAD BASE=$BASE" 'case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac' > $J/env.sh
 # Every review, inline comment and conversation comment, from all reviewers (Copilot: filter on is_copilot_code_review)
 gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/reviews?per_page=100"  | jq 'add' > $J/evidence/reviews.json
 gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/comments?per_page=100" | jq 'add' > $J/evidence/inline-comments.json
@@ -44,8 +50,8 @@ gh api "repos/$OWNER/$REPO/dependency-graph/compare/$BASE...$HEAD" > $J/evidence
 
 ## Post, link, reply, resolve (SKILL.md section 6c)
 
-```zsh
-source <absolute J>/env.zsh; K=<round>
+```bash
+source <absolute J>/env.sh; K=<round>
 RD=$J/review/round-$K       # body.md and comments.json drafted by the report agent, edited by the judgment model
 # comments.json: [{"path":"src/a.cs","line":51,"side":"RIGHT","body":"..."},
 #                 {"path":"src/a.cs","start_line":49,"start_side":"RIGHT","line":51,"side":"RIGHT","body":"..."}]
@@ -83,19 +89,20 @@ gh api graphql -f id=$TID -f query='mutation($id:ID!){resolveReviewThread(input:
 
 ## Watcher (SKILL.md section 7)
 
-A background shell costs no model tokens while it waits. Launch it from the orchestrating session as a background job with no `BUDGET`; it exits when there is something to do. Inside a workflow, a command-runner agent calls it in a loop as `timeout 270 zsh $J/notes/watch.zsh ... 240`: each call returns within about 4.5 minutes, so the prompt cache stays warm. Exit 3 means "nothing yet": call it again. Exit 0 means a new round is due, or the PR is closed.
+A background shell costs no model tokens while it waits. Launch it from the orchestrating session as a background job with no `BUDGET`; it exits when there is something to do. Inside a workflow, a command-runner agent calls it in a loop as `timeout 270 bash $J/notes/watch.sh ... 240`: each call returns within about 4.5 minutes, so the prompt cache stays warm. Exit 3 means "nothing yet": call it again. Exit 0 means a new round is due, or the PR is closed.
 
-`gh event listen` (checked with gh 2.106.1, `gh event listen --help`, 2026-12-05) exits 8 on timeout and does not replay earlier events, so each pass re-reads the PR state. After any other failure the pass sleeps 20 seconds. The 15-minute quiet period (no new push or comment) is kept in `$LOG.pending` (`<head> <epoch first seen>`), so they carry over between calls. A newer head restarts them.
+`gh event listen` (checked with gh 2.106.1, `gh event listen --help`, 2026-12-05) exits 8 on timeout and does not replay earlier events, so each pass re-reads the PR state. After any other failure the pass sleeps for its wait (up to 3 minutes) and then polls. That includes an account without the event-subscriptions preview, where every call fails at once with HTTP 403 ("Event subscriptions are not enabled for this account"): the scripts then poll the PR every 3 minutes, which the 15-minute quiet period makes ample. The 15-minute quiet period (no new push or comment) is kept in `$LOG.pending` (`<head> <epoch first seen>`), so they carry over between calls. A newer head restarts them.
 
-```zsh
-cat > $J/notes/watch.zsh <<'EOF'
+```bash
+cat > $J/notes/watch.sh <<'EOF'
+case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac
 OWNER=$1 REPO=$2 N=$3 LAST=$4 SINCE=$5 LOG=$6 BUDGET=${7:-0}
 URL=https://github.com/$OWNER/$REPO/pull/$N; ME=$(gh api user --jq .login); START=$(date +%s); PENDING=$LOG.pending
 COUNT_HUMANS='[.[][]|select(.user.login!=$me and .user.type!="Bot")]|length'   # author and maintainers, not us or bots
 while true; do
   T=180; if [ $BUDGET -gt 0 ]; then T=$(( BUDGET - ($(date +%s) - START) )); [ $T -gt 180 ] && T=180; [ $T -lt 10 ] && T=10; fi
   gh event listen --resource $URL --timeout ${T}s --event com.github.pull_request.head.changed.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.review.submitted.v1 >/dev/null 2>&1
-  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep 20
+  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep $T   # events not enabled (HTTP 403, preview) or failed: poll every T seconds
   read H S <<< "$(gh pr view $N -R $OWNER/$REPO --json headRefOid,state --jq '.headRefOid+" "+.state')"
   R=$(gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/comments?since=$SINCE&per_page=100" | jq --arg me $ME "$COUNT_HUMANS")
   C=$(gh api --paginate --slurp "repos/$OWNER/$REPO/issues/$N/comments?since=$SINCE&per_page=100" | jq --arg me $ME "$COUNT_HUMANS")
@@ -110,12 +117,12 @@ while true; do
   [ $BUDGET -gt 0 ] && [ $((NOW - START)) -ge $BUDGET ] && exit 3
 done
 EOF
-# zsh $J/notes/watch.zsh $OWNER $REPO $N <last reviewed sha> <ISO time of our last post> $J/notes/WATCH.md [BUDGET seconds]
+# bash $J/notes/watch.sh $OWNER $REPO $N <last reviewed sha> <ISO time of our last post> $J/notes/WATCH.md [BUDGET seconds]
 ```
 
 ## Loop wait (SKILL.md section 8, step 6)
 
-After a push in the CoPilot Max Review Loop, a command-runner agent calls this in a loop as `timeout 270 zsh $J/notes/loop-wait.zsh ... 240` until it exits 0. Exit 3 means "nothing yet": call it again. Exit 0 means CI at the head has finished (green or not: read `gh pr checks`) and one of these holds:
+After a push in the CoPilot Max Review Loop, a command-runner agent calls this in a loop as `timeout 270 bash $J/notes/loop-wait.sh ... 240` until it exits 0. Exit 3 means "nothing yet": call it again. Exit 0 means CI at the head has finished (green or not: read `gh pr checks`) and one of these holds:
 - Copilot's review of the head has arrived.
 - No Copilot review is expected (`EXPECT_COPILOT=no`).
 - `EXPECT_COPILOT=yes` and none arrived within the cap after CI finished (default 20 minutes, the p90 of a Max review).
@@ -126,10 +133,11 @@ Choose `EXPECT_COPILOT`:
 
 Checks that haven't registered yet count as pending, so a repo with no CI never exits 0: don't use this script there.
 
-```zsh
-cat > $J/notes/loop-wait.zsh <<'EOF'
+```bash
+cat > $J/notes/loop-wait.sh <<'EOF'
+case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac
 OWNER=$1 REPO=$2 N=$3 HEAD=$4 EXPECT_COPILOT=$5 BUDGET=$6 COPILOT_CAP=${7:-1200}
-URL=https://github.com/$OWNER/$REPO/pull/$N; START=$(date +%s); CI_DONE_FILE=${0:A}.${HEAD:0:8}.ci-done   # keeps the cap across calls
+URL=https://github.com/$OWNER/$REPO/pull/$N; START=$(date +%s); CI_DONE_FILE=$(cd "$(dirname "$0")" && pwd)/$(basename "$0").${HEAD:0:8}.ci-done   # keeps the cap across calls
 while true; do
   read ALL PENDING <<< "$(gh pr checks $N -R $OWNER/$REPO --json bucket --jq '"\(length) \([.[]|select(.bucket=="pending")]|length)"' 2>/dev/null)"
   REVIEWS=$(gh api --paginate --slurp "repos/$OWNER/$REPO/pulls/$N/reviews?per_page=100" | jq --arg h $HEAD '[.[][]|select(.is_copilot_code_review and .commit_id==$h)]|length')
@@ -143,8 +151,8 @@ while true; do
   [ $((NOW - START)) -ge $BUDGET ] && exit 3
   T=$(( BUDGET - (NOW - START) )); [ $T -gt 180 ] && T=180; [ $T -lt 10 ] && T=10
   gh event listen --resource $URL --timeout ${T}s --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1 >/dev/null 2>&1
-  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep 20
+  rc=$?; [ $rc -ne 0 ] && [ $rc -ne 8 ] && sleep $T   # events not enabled (HTTP 403, preview) or failed: poll every T seconds
 done
 EOF
-# zsh $J/notes/loop-wait.zsh $OWNER $REPO $N $HEAD yes|no 240 [cap seconds]
+# bash $J/notes/loop-wait.sh $OWNER $REPO $N $HEAD yes|no 240 [cap seconds]
 ```

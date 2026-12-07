@@ -3,7 +3,7 @@ name: copilot-max-review
 description: |
     Review a GitHub pull request the way GitHub Copilot code review does at Max effort, and go further: a context map, several independent finders, two independent checks per finding (refute, then realism and severity), builds and tests, then one review in Copilot's overview format with inline comments and re-review rounds until it converges. Also runs the "CoPilot Max Review Loop" on a PR you can push to: review the pushed head without posting, fix every real finding, push once, repeat until clean, then mark the PR ready and post one approval comment. Use when asked for a "Copilot Max review", a "Copilot-style review", the "CoPilot Max Review Loop", or a PR review while Copilot code review credits are out.
 license: MIT
-compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq, python3 and zsh. Works best in an agent that can run subagents in parallel.
+compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq, python3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
     updated: "2026-12-06"
@@ -61,7 +61,7 @@ Then the context-map agent reads, in `$J/clone`:
 - Every changed file in full at HEAD, and its base version (`git show $BASE:<path>`). Every deleted or moved line: what behavior left with it?
 - Callers, callees and event raisers of every changed symbol (`git -C $J/clone grep -n <Symbol>`), the same feature on other platforms or backends, and the tests that touch it.
 - History of the touched lines: `git -C $J/clone log --oneline -15 -- <file>`, `git -C $J/clone blame -L a,b $HEAD -- <file>`. Squash subjects carry PR numbers; read those PRs and their review threads to learn what maintainers accepted or rejected (Copilot keeps repo memory).
-- Upstream dependency code the change relies on, at the exact version the repo pins: `gh api -H "Accept: application/vnd.github.raw" "repos/<o>/<r>/contents/<path>?ref=<tag>"` (quote the URL in zsh).
+- Upstream dependency code the change relies on, at the exact version the repo pins: `gh api -H "Accept: application/vnd.github.raw" "repos/<o>/<r>/contents/<path>?ref=<tag>"` (quote the URL: `?` is a glob character).
 - Repo rules, at HEAD and at BASE: `.github/copilot-instructions.md`, every `.github/instructions/*.instructions.md` whose `applyTo` matches a changed file (`sed -n 's/^applyTo: *//p' <file>` prints quoted, comma-separated globs), `AGENTS.md` (nearest to each file), `CLAUDE.md`, `REVIEW.md`, `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.editorconfig`. If the PR edits a rule file, a skill or a `copilot-*.yml` workflow, review that edit as code; the BASE rules decide the review.
 - The PR description and linked issues: what does the PR claim, and do the code and the test list match it? Which behaviors are intentional design decisions?
 - The realistic user flows for the feature: list them, then verify them (CTM example in section 4a). Finders and the realism lens use this list.
@@ -274,7 +274,7 @@ Commands: `references/commands.md`, "Post, link, reply, resolve". In order:
 
 ## 7. Re-review loop
 
-Watch cheaply. A background shell costs no model tokens while it waits; it exits when a push or a human comment needs a new round. Script: `references/commands.md`, "Watcher". Inside a workflow, a command-runner agent runs it in bounded calls (`timeout 270 zsh ... 240`, under the 5-minute prompt cache) in a loop; the 15-minute quiet wait carries over between calls. Strong models never sit in a wait.
+Watch cheaply. A background shell costs no model tokens while it waits; it exits when a push or a human comment needs a new round. Script: `references/commands.md`, "Watcher". Inside a workflow, a command-runner agent runs it in bounded calls (`timeout 270 bash ... 240`, under the 5-minute prompt cache) in a loop; the 15-minute quiet wait carries over between calls. Strong models never sit in a wait.
 
 When it exits, a fresh judgment-model turn reads `RESUME.md`, the ledger and `WATCH.md`, moves the previous round's files from `$J/evidence/` to `$J/evidence/round-<K-1>/`, refetches section 2's inputs into `$J/evidence/`, and then:
 1. Delta. Tag each reviewed head locally (`git -C $J/clone tag review-r<K> <sha>`): a force push can remove it from the remote. Use `git diff LAST..HEAD`. If the author merged the base branch in, that diff includes base commits: diff the two PR diffs instead (`git diff $(git merge-base origin/<base> LAST) LAST` vs the same for HEAD). After a rebase, use `git range-diff LAST...HEAD`, or review the whole diff again.
