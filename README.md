@@ -24,7 +24,7 @@ The skill was built and used in Claude Code. The other agent setups below follow
    git clone https://github.com/TheCodeTraveler/copilot-max-review-skill ~/.claude/skills/copilot-max-review
    ```
 
-2. Check the tools: `git`, `jq` 1.7 or later, Python 3, `bash`, and `gh` signed in with write access to pull requests (needed to post). On Windows, see [Windows](#windows).
+2. Check the tools: `git`, `jq` (1.7 or later on Windows), Python 3, `bash`, and `gh` signed in with write access to pull requests (needed to post). On Windows, see [Windows](#windows).
 3. Set your placeholders once ([next section](#configure-it-once)).
 4. Optional, but without it a long run pauses at permission prompts: allow the commands the agents run most ([docs][cc-wf]). Put this in `~/.claude/settings.json`, set `additionalDirectories` to your absolute `$REVIEW_ROOT`, and add your own build and test commands:
 
@@ -45,7 +45,7 @@ The skill was built and used in Claude Code. The other agent setups below follow
    }
    ```
 
-   - This removes most prompts. Approve the rest (`mkdir`, `python3`, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
+   - This removes most prompts. Approve the rest (`mkdir`, the Python line check in block 2, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
    - There is no `git -C * ...` allow rule on purpose: Claude Code warns about a `*` before the subcommand, because it also approves options such as `-c` and `--exec-path`, which can run any program ([docs][cc-errors]).
    - `~/.claude/settings.json` applies to every project. To limit the rules to reviews, put them in `<REVIEW_ROOT>/.claude/settings.local.json` and start Claude Code in `$REVIEW_ROOT`.
    - On Pro, turn on Dynamic workflows in `/config` first (the default guideline there is `small`).

@@ -1,6 +1,6 @@
 # Commands for the copilot-max-review skill
 
-The shell blocks SKILL.md points to. Written for bash (3.2 or later, so the macOS system bash works) and checked with `bash -n`; they need `gh`, `git`, `jq` 1.7 or later (for `-b`) and Python 3 (block 2 runs the first of `python3`, `python` and `py -3` that works). The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
+The shell blocks SKILL.md points to. Written for bash (3.2 or later, so the macOS system bash works) and checked with `bash -n`; they need `gh`, `git`, `jq` (1.7 or later on Windows, for `-b`) and Python 3 (block 2 runs the first of `python3`, `python` and `py -3` that works). The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
 
 On Windows:
 - Run every block in Git Bash: Claude Code's Bash tool, or `"C:/Program Files/Git/bin/bash.exe"`. Never use PowerShell's `bash`: that is WSL, with its own `gh` sign-in and its own paths.
@@ -60,7 +60,7 @@ RD=$J/review/round-$K       # body.md and comments.json drafted by the report ag
 AUTHOR=$(jq -r .author.login $J/evidence/pr.json); [ "$AUTHOR" = "$(gh api user --jq .login)" ] && echo "own PR: event COMMENT only"
 gh api --paginate "repos/$OWNER/$REPO/pulls/$N/reviews" --jq '.[]|select(.state=="PENDING")|.id'   # must print nothing
 [ "$(gh pr view $N -R $OWNER/$REPO --json headRefOid --jq .headRefOid)" = "$HEAD" ] || echo "HEAD MOVED: re-review the delta first"
-for PY in python3 python 'py -3'; do $PY -c '' 2>/dev/null && break; done   # Windows: python.org's installer has no python3
+for PY in python3 python 'py -3'; do $PY -I -c '' 2>/dev/null && break; done   # Windows: python.org's installer has no python3
 $PY -I - $J/evidence/pr-${HEAD:0:8}.diff $RD/comments.json <<'PY'   # every comment must print OK
 import json, re, sys
 hunks, path = {}, None
