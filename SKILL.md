@@ -3,7 +3,7 @@ name: copilot-max-review
 description: |
     Review a GitHub pull request the way GitHub Copilot code review does at Max effort, and go further: a context map, several independent finders, two independent checks per finding (refute, then realism and severity), builds and tests, then one review in Copilot's overview format with inline comments and re-review rounds until it converges. Also runs the "CoPilot Max Review Loop" on a PR you can push to: review the pushed head without posting, fix every real finding, push once, repeat until clean, then mark the PR ready and post one approval comment. Use when asked for a "Copilot Max review", a "Copilot-style review", the "CoPilot Max Review Loop", or a PR review while Copilot code review credits are out.
 license: MIT
-compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq, python3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
+compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq 1.7 or later, Python 3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
     updated: "2026-12-06"
@@ -98,7 +98,7 @@ Then the orchestrating judgment session checks `REPORT.md` against the raw evide
 No parallel subagents or workflow tool? Run the same stages one after another. Write each stage's output to a file under `$J`, and start every finder and every verifier lens in a fresh context (a new subagent or a new session) that gets only the context map, the code and its one task, never another finder's or lens's conclusions: that independence is what makes the checks worth running. Launch every stage from the top-level session, since nesting limits differ between agents, and keep finders and verifiers read-only. It takes longer; the stages and checks stay the same.
 
 Exceed Copilot, every round:
-- Build every changed project. Run the unit tests at HEAD, then again under a Turkish culture (tr-TR), whose casing (i/İ, ı/I) and comma decimals break culture-default string and number code. Example for .NET on macOS or Linux: `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test`. Add de-DE, sv-SE or ar-SA when code formats numbers.
+- Build every changed project. Run the unit tests at HEAD, then again under a Turkish culture (tr-TR), whose casing (i/İ, ı/I) and comma decimals break culture-default string and number code. Example for .NET on macOS or Linux: `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test`. On Windows, .NET ignores `LANG` and `LC_ALL`: use the test framework's culture option (xUnit v3: `dotnet test -- --culture tr-TR`) or a fixture that sets `CultureInfo.DefaultThreadCurrentCulture`. On every OS, confirm the run really used tr-TR (a log line or a culture-sensitive test) before the review claims it. Add de-DE, sv-SE or ar-SA when code formats numbers.
 - Prove each new test fails without the fix. Revert only the library code to BASE, keep the tests, and run them: locally for unit tests; on a `<fork>` branch with no PR (for example `review<N>-nofix`) for tests that need CI devices. A test meant to catch the bug that passes without the fix proves nothing; that is a test finding.
 - Read CI logs at HEAD, including warnings in green jobs and skipped jobs. Confirm CI actually runs the new tests (category filters, device matrix).
 - Check the PR against the current base: `mergeable`, `mergeStateStatus`, and base commits since BASE that touch the same files or APIs (semantic conflicts).

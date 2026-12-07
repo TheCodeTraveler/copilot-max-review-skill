@@ -24,7 +24,7 @@ The skill was built and used in Claude Code. The other agent setups below follow
    git clone https://github.com/TheCodeTraveler/copilot-max-review-skill ~/.claude/skills/copilot-max-review
    ```
 
-2. Check the tools: `git`, `jq`, `python3`, `bash`, and `gh` signed in with write access to pull requests (needed to post). On Windows, see [Windows](#windows).
+2. Check the tools: `git`, `jq` 1.7 or later, Python 3, `bash`, and `gh` signed in with write access to pull requests (needed to post). On Windows, see [Windows](#windows).
 3. Set your placeholders once ([next section](#configure-it-once)).
 4. Optional, but without it a long run pauses at permission prompts: allow the commands the agents run most ([docs][cc-wf]). Put this in `~/.claude/settings.json`, set `additionalDirectories` to your absolute `$REVIEW_ROOT`, and add your own build and test commands:
 
@@ -70,25 +70,27 @@ Update later with `git -C ~/.claude/skills/copilot-max-review pull`.
 
 The shell blocks run in Git Bash, which Claude Code on Windows uses for its Bash tool.
 
-1. Install the tools, then open a new terminal so `PATH` picks them up:
+1. Install the tools:
 
    ```powershell
    winget install --id Git.Git -e; winget install --id GitHub.cli -e; winget install --id jqlang.jq -e; winget install --id Python.Python.3.13 -e
-   gh auth login
    ```
 
-2. Clone the skill from PowerShell:
+2. Open a new terminal, so `PATH` picks up the tools, and sign in: `gh auth login`.
+3. Clone the skill from PowerShell:
 
    ```powershell
    git clone https://github.com/TheCodeTraveler/copilot-max-review-skill "$env:USERPROFILE\.claude\skills\copilot-max-review"
    ```
 
-3. Set `REVIEW_ROOT` to a drive path with forward slashes, such as `C:/Users/<you>/reviews`. Use the same form in `additionalDirectories`.
+4. Set `REVIEW_ROOT` to a drive path with forward slashes and no spaces, such as `C:/Users/<you>/reviews`, or `C:/reviews` if your user folder has a space. Use the same form in `additionalDirectories`.
+
+Update later from PowerShell with `git -C "$env:USERPROFILE\.claude\skills\copilot-max-review" pull`.
 
 Notes:
 - PowerShell's `bash` is WSL, not Git Bash. WSL has its own `gh` sign-in and its own paths, so run the blocks through Claude Code's Bash tool or `"C:/Program Files/Git/bin/bash.exe"`.
 - Windows `jq` writes CRLF line ends. The blocks add `jq -b` under Git Bash, so nothing needs setting.
-- If `python3` opens the Microsoft Store, turn off the `python3.exe` App execution alias in Windows Settings, or install Python from python.org.
+- The python.org installer (`Python.Python.3.13`) has no `python3` command, only `python` and `py`, and `python3` may be App Installer's alias, which prints "Python was not found". Block 2 runs the first of `python3`, `python` and `py -3` that works, so nothing needs setting.
 - For the link in `~/.agents/skills/` below, use a junction. `ln -s` in Git Bash copies the folder unless Developer Mode and `MSYS=winsymlinks:nativestrict` are set:
 
   ```powershell
