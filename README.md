@@ -45,7 +45,7 @@ The skill was built and used in Claude Code. The other agent setups below follow
    }
    ```
 
-   - This removes most prompts. Approve the rest (`mkdir`, the Python line check in block 2, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
+   - This removes most prompts. Approve the rest (`mkdir`, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". The Python line check in the "Post, link, reply, resolve" block of [`references/commands.md`](references/commands.md) asks each time: Claude Code doesn't offer to save a rule for it. These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
    - There is no `git -C * ...` allow rule on purpose: Claude Code warns about a `*` before the subcommand, because it also approves options such as `-c` and `--exec-path`, which can run any program ([docs][cc-errors]).
    - `~/.claude/settings.json` applies to every project. To limit the rules to reviews, put them in `<REVIEW_ROOT>/.claude/settings.local.json` and start Claude Code in `$REVIEW_ROOT`.
    - On Pro, turn on Dynamic workflows in `/config` first (the default guideline there is `small`).
@@ -68,7 +68,7 @@ Update later with `git -C ~/.claude/skills/copilot-max-review pull`.
 
 ### Windows
 
-The shell blocks run in Git Bash, which Claude Code on Windows uses for its Bash tool.
+The shell blocks in [`references/commands.md`](references/commands.md) run in Git Bash, which Claude Code on Windows uses for its Bash tool.
 
 1. Install the tools:
 
@@ -89,8 +89,9 @@ Update later from PowerShell with `git -C "$env:USERPROFILE\.claude\skills\copil
 
 Notes:
 - PowerShell's `bash` is WSL, not Git Bash. WSL has its own `gh` sign-in and its own paths, so run the blocks through Claude Code's Bash tool or `"C:/Program Files/Git/bin/bash.exe"`.
+- Claude Code's PowerShell tool is on by default for claude.ai and Console accounts, and then Claude treats PowerShell as its primary shell ([docs][cc-tools]). This skill's commands are bash, and the `Bash(...)` rules above don't cover PowerShell. To keep reviews in Git Bash, add `"env": {"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"}` to `<REVIEW_ROOT>/.claude/settings.local.json` and start Claude Code in `$REVIEW_ROOT`.
 - Windows `jq` writes CRLF line ends. The blocks add `jq -b` under Git Bash, so nothing needs setting.
-- The python.org installer (`Python.Python.3.13`) has no `python3` command, only `python` and `py`, and `python3` may be App Installer's alias, which prints "Python was not found". Block 2 runs the first of `python3`, `python` and `py -3` that works, so nothing needs setting.
+- The python.org installer (`Python.Python.3.13`) has no `python3` command, only `python` and `py`, and `python3` may be App Installer's alias, which prints "Python was not found". The "Post, link, reply, resolve" block runs the first of `python3`, `python` and `py` that works, so nothing needs setting.
 - For the link in `~/.agents/skills/` below, use a junction. `ln -s` in Git Bash copies the folder unless Developer Mode and `MSYS=winsymlinks:nativestrict` are set:
 
   ```powershell
@@ -98,7 +99,8 @@ Notes:
   New-Item -ItemType Junction -Path "$env:USERPROFILE\.agents\skills\copilot-max-review" -Target "$env:USERPROFILE\.claude\skills\copilot-max-review"
   ```
 
-Install notes:
+### Install notes
+
 - **Project install:** copy `SKILL.md` and `references/` into `.claude/skills/copilot-max-review/` and commit. Copilot code review reads agent skills from the PR's head branch ([docs][gh-cr]), so Copilot's own reviews may load a committed copy. Prefer the personal install unless you want that.
 - **Keep the name.** A personal or project skill named `code-review` replaces Claude Code's built-in `/code-review` ([docs][cc-review]).
 - **One copy, several agents:** `~/.claude/skills/` is also read by OpenCode and Grok Build's Agents Window. For Codex, Copilot, Gemini CLI and Grok Build's Terminal UI, add a link in `~/.agents/skills/`. Codex follows symlinked skill folders ([docs][codex-skills]); if another agent doesn't, copy the folder.
@@ -124,7 +126,7 @@ Don't put this block in a project file: project files are shared with the whole 
 
 | Placeholder | What to set | Example |
 |---|---|---|
-| `$REVIEW_ROOT` | A folder that survives a reboot, for job files and evidence. Never `/tmp` | `~/reviews` |
+| `$REVIEW_ROOT` | A folder that survives a reboot, for job files and evidence, with no spaces in its path. Never `/tmp` | `~/reviews` |
 | `<OPENER>` | The AI disclosure that starts every GitHub post | `Hi <first name>! This is Sam's Claude.` |
 | Maintainer | Whose go-ahead every post, push and approval needs | You |
 | `<your checkout>` | Your working copy. The review never builds in it or writes to it | `~/src/my-repo` |
@@ -193,7 +195,7 @@ No parallel subagents? The skill still works: run each stage one after another, 
 
 ### Codex
 
-- **Install:** `git clone https://github.com/TheCodeTraveler/copilot-max-review-skill ~/.agents/skills/copilot-max-review` (or use the symlink from the install notes). Run it with `$copilot-max-review` ([docs][codex-skills]).
+- **Install:** `git clone https://github.com/TheCodeTraveler/copilot-max-review-skill ~/.agents/skills/copilot-max-review` (or use the symlink from the [install notes](#install-notes)). Run it with `$copilot-max-review` ([docs][codex-skills]).
 - **Permissions:** Codex's default sandbox turns network access off and limits writes to the workspace. It asks before editing outside the workspace or running commands that need network, and subagents inherit that policy ([docs][codex-sec], [subagents][codex-sub]). Start `codex` in `$REVIEW_ROOT` so job files are in the workspace. In `~/.codex/config.toml` ([docs][codex-sandbox], [config reference][codex-config]):
 
   ```toml
@@ -230,7 +232,7 @@ No parallel subagents? The skill still works: run each stage one after another, 
 
 ### GitHub Copilot CLI and VS Code
 
-- **Install:** clone into `~/.agents/skills/copilot-max-review` (or use the symlink from the install notes). Copilot CLI reads `~/.copilot/skills/` and `~/.agents/skills/`; run it by putting `/copilot-max-review` in your prompt ([docs][gh-skills]). Or clone it anywhere and run `copilot skill add <clone folder>`, which registers the folder in place, `references/` included. A file or URL install copies only the skill's content ([docs][gh-cli]).
+- **Install:** clone into `~/.agents/skills/copilot-max-review` (or use the symlink from the [install notes](#install-notes)). Copilot CLI reads `~/.copilot/skills/` and `~/.agents/skills/`; run it by putting `/copilot-max-review` in your prompt ([docs][gh-skills]). Or clone it anywhere and run `copilot skill add <clone folder>`, which registers the folder in place, `references/` included. A file or URL install copies only the skill's content ([docs][gh-cli]).
 - **Parallel:** `/fleet` runs parts of a task as parallel subagents. The default limit depends on your plan: Free 2, Pro and Pro+ 4, Max 8, Business 16, Enterprise 32. Only usage-based billing can raise or lower it (`subagents.maxConcurrency`, up to 32) ([docs][gh-cli]).
 - **Models:** the easiest place to mix providers per role, as Copilot Max does.
   - `/subagents` sets default and per-agent subagent models ([docs][gh-cli]). Custom agents in `~/.copilot/agents/` take a `model` key, which is a preference unless the file also sets `model-policy: required` ([docs][gh-agents]).
@@ -477,4 +479,5 @@ Posting needs `gh` signed in with the "Pull requests" repository permission at w
 [codex-sandbox]: https://learn.chatgpt.com/docs/sandboxing
 [codex-config]: https://learn.chatgpt.com/codex/config-file/config-reference
 [cc-errors]: https://code.claude.com/docs/en/errors#has-a-wildcard-before-the-rest-of-the-command
+[cc-tools]: https://code.claude.com/docs/en/tools-reference#powershell-tool
 [oc-perms]: https://opencode.ai/docs/permissions/

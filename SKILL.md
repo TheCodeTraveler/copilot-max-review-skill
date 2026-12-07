@@ -6,7 +6,7 @@ license: MIT
 compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq (1.7 or later on Windows), Python 3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
-    updated: "2026-12-06"
+    updated: "2026-12-07"
     examples: "Real Copilot reviews from public CommunityToolkit/Maui pull requests"
 ---
 # Copilot Max-equivalent PR review
@@ -28,7 +28,7 @@ Set these once, in your agent's instructions file or in the prompt. If one is un
 
 | Placeholder | Meaning | Example |
 |---|---|---|
-| `$REVIEW_ROOT` | Persistent folder for job files. It must survive a reboot: never `/tmp` or a scratch folder | `~/reviews` |
+| `$REVIEW_ROOT` | Persistent folder for job files, with no spaces in its path. It must survive a reboot: never `/tmp` or a scratch folder | `~/reviews` |
 | `<OPENER>` | AI-disclosure opener for every GitHub post | `Hi <first name>! This is <your name>'s Claude.` With no single addressee: `This is <your name>'s Claude.` |
 | the maintainer | The person whose go-ahead every post, push and approval needs | You |
 | `<your checkout>` | Your everyday working copy. The review never builds in it or writes to it | `~/src/<repo>` |
@@ -52,7 +52,7 @@ Full facts with sources: `references/copilot-max-facts.md`. What this skill reli
 
 ## 2. Inputs to gather
 
-The command runner fetches these into the job folder `J=$REVIEW_ROOT/pr-<N>-review` and saves every output. Commands: `references/commands.md`, "Gather inputs".
+The command runner fetches these into the job folder `J=$REVIEW_ROOT/pr-<N>-review` and saves every output. Commands: `references/commands.md`, "Gather inputs". On Windows, run every shell command in this skill in Git Bash (Claude Code's Bash tool), never in PowerShell.
 - PR metadata, the diff at HEAD, and a persistent clone at the exact head (`$J/clone`) with the merge base (BASE).
 - Every review, inline comment and conversation comment from all reviewers, and every review thread with its resolution state.
 - Linked issues, CI check runs at HEAD with the logs of failures, and the dependency diff between BASE and HEAD.

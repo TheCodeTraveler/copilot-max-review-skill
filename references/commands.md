@@ -1,11 +1,11 @@
 # Commands for the copilot-max-review skill
 
-The shell blocks SKILL.md points to. Written for bash (3.2 or later, so the macOS system bash works) and checked with `bash -n`; they need `gh`, `git`, `jq` (1.7 or later on Windows, for `-b`) and Python 3 (block 2 runs the first of `python3`, `python` and `py -3` that works). The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
+The shell blocks SKILL.md points to. They need `gh`, `git`, `jq` (1.7 or later on Windows, for `-b`) and Python 3 ("Post, link, reply, resolve" runs the first of `python3`, `python` and `py` that works). "Gather inputs" and "Post, link, reply, resolve" run in the agent's own shell (zsh in Claude Code on macOS, usually bash on Linux, Git Bash on Windows), so they must work in both bash 3.2+ and zsh. After an edit, run them once in each shell: `bash -n` and `zsh -n` miss that zsh doesn't split an unquoted variable into words. The "Watcher" and "Loop wait" scripts run in bash 3.2 or later, so the macOS system bash works. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
 
 On Windows:
-- Run every block in Git Bash: Claude Code's Bash tool, or `"C:/Program Files/Git/bin/bash.exe"`. Never use PowerShell's `bash`: that is WSL, with its own `gh` sign-in and its own paths.
-- Give `REVIEW_ROOT` as a drive path with forward slashes (`C:/Users/<you>/reviews`). Git Bash and the Windows programs (`gh`, `jq`, Python, `git`) all read it as it is, with no path conversion. It must not contain a space: bash splits the unquoted paths, so block 1 rejects one. With a profile folder such as `C:/Users/John Smith`, use another root, such as `C:/reviews`.
-- Windows `jq` writes CRLF line ends, which break `$(...)` and `for` loops. Block 1 and both scripts start with a line that makes `jq` add `-b` (LF output) under Git Bash and Cygwin only. `env.sh` carries the same line, so every block that sources it gets it too.
+- Run every block in Git Bash: Claude Code's Bash tool (never its PowerShell tool), or `"C:/Program Files/Git/bin/bash.exe"`. Never use PowerShell's `bash`: that is WSL, with its own `gh` sign-in and its own paths.
+- Give `REVIEW_ROOT` as a drive path with forward slashes (`C:/Users/<you>/reviews`). Git Bash and the Windows programs (`gh`, `jq`, Python, `git`) all read it as it is, with no path conversion. It must not contain a space: bash splits the unquoted paths, so "Gather inputs" rejects one. With a profile folder such as `C:/Users/John Smith`, use another root, such as `C:/reviews`.
+- Windows `jq` writes CRLF line ends, which break `$(...)` and `for` loops. "Gather inputs" and both scripts start with a line that makes `jq` add `-b` (LF output) under Git Bash and Cygwin only. `env.sh` carries the same line, so every block that sources it gets it too.
 
 ## Gather inputs (SKILL.md section 2)
 
@@ -14,8 +14,8 @@ case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac   # Windows j
 REVIEW_ROOT=<absolute path from your copilot-max-review config>
 OWNER=<owner> REPO=<repo> N=<number>          # the PR to review
 : ${REVIEW_ROOT:?} ${OWNER:?} ${REPO:?} ${N:?}
-[[ ( $REVIEW_ROOT == /* || $REVIEW_ROOT =~ ^[A-Za-z]:/ ) && $N =~ ^[0-9]+$ ]] || { echo 'fill in the placeholders above'; exit 1; }
-[[ $REVIEW_ROOT != *[[:space:]]* ]] || { echo 'REVIEW_ROOT must not contain spaces: use a path such as C:/reviews'; exit 1; }
+[[ ( $REVIEW_ROOT == /* || ( $OSTYPE == msys* || $OSTYPE == cygwin* ) && $REVIEW_ROOT =~ ^[A-Za-z]:/ ) && $N =~ ^[0-9]+$ ]] || { echo 'fill in the placeholders above'; exit 1; }
+[[ $REVIEW_ROOT != *[[:space:]]* ]] || { echo 'REVIEW_ROOT must not contain spaces: use another absolute path (on Windows, such as C:/reviews)'; exit 1; }
 J=$REVIEW_ROOT/pr-$N-review; mkdir -p $J/{evidence,review,notes}
 gh pr view $N -R $OWNER/$REPO --json number,title,url,author,body,labels,isDraft,state,baseRefName,baseRefOid,headRefName,headRefOid,headRepositoryOwner,headRepository,maintainerCanModify,mergeable,mergeStateStatus,reviewDecision,files,commits,closingIssuesReferences > $J/evidence/pr.json
 HEAD=$(jq -r .headRefOid $J/evidence/pr.json)
@@ -60,7 +60,8 @@ RD=$J/review/round-$K       # body.md and comments.json drafted by the report ag
 AUTHOR=$(jq -r .author.login $J/evidence/pr.json); [ "$AUTHOR" = "$(gh api user --jq .login)" ] && echo "own PR: event COMMENT only"
 gh api --paginate "repos/$OWNER/$REPO/pulls/$N/reviews" --jq '.[]|select(.state=="PENDING")|.id'   # must print nothing
 [ "$(gh pr view $N -R $OWNER/$REPO --json headRefOid --jq .headRefOid)" = "$HEAD" ] || echo "HEAD MOVED: re-review the delta first"
-for PY in python3 python 'py -3'; do $PY -I -c '' 2>/dev/null && break; done   # Windows: python.org's installer has no python3
+for PY in python3 python py; do $PY -I -c '' 2>/dev/null && break; PY=; done   # Windows: python.org's installer has no python3
+: ${PY:?no working Python 3: tried python3, python and py}
 $PY -I - $J/evidence/pr-${HEAD:0:8}.diff $RD/comments.json <<'PY'   # every comment must print OK
 import json, re, sys
 hunks, path = {}, None
@@ -93,7 +94,7 @@ gh api graphql -f id=$TID -f query='mutation($id:ID!){resolveReviewThread(input:
 
 A background shell costs no model tokens while it waits. Launch it from the orchestrating session as a background job with no `BUDGET`; it exits when there is something to do. Inside a workflow, a command-runner agent calls it in a loop as `timeout 270 bash $J/notes/watch.sh ... 240`: each call returns within about 4.5 minutes, so the prompt cache stays warm. Exit 3 means "nothing yet": call it again. Exit 0 means a new round is due, or the PR is closed.
 
-`gh event listen` (checked with gh 2.106.1, `gh event listen --help`, 2026-12-05) exits 8 on timeout and does not replay earlier events, so each pass re-reads the PR state. After any other failure the pass waits out the rest of its T (up to 3 minutes) and then polls, so a pass never runs longer than T and a bounded call stays within its `timeout`. That includes an account without the event-subscriptions preview, where every call fails at once with HTTP 403 ("Event subscriptions are not enabled for this account"): the scripts then poll the PR every 3 minutes, which the 15-minute quiet period makes ample. The 15-minute quiet period (no new push or comment) is kept in `$LOG.pending` (`<head> <epoch first seen>`), so they carry over between calls. A newer head restarts them.
+`gh event listen` (checked with gh 2.106.1, `gh event listen --help`, 2026-12-05) exits 8 on timeout and does not replay earlier events, so each pass re-reads the PR state. Each pass listens for up to T seconds: 3 minutes, or less near the end of `BUDGET`. If the listen fails another way, the pass waits out the rest of T and then polls, so a bounded call ends with exit 3 before its `timeout`. Accounts without the event-subscriptions preview fail at once with HTTP 403 ("Event subscriptions are not enabled for this account"). The watcher then polls every 3 minutes, which is little next to its 15-minute quiet period. That quiet period (no new push or comment) is kept in `$LOG.pending` (`<head> <epoch first seen>`), so it carries over between calls. A newer head restarts it.
 
 ```bash
 cat > $J/notes/watch.sh <<'EOF'
@@ -135,6 +136,8 @@ Choose `EXPECT_COPILOT`:
 
 Checks that haven't registered yet count as pending, so a repo with no CI never exits 0: don't use this script there.
 
+Like the watcher, each pass listens for up to T seconds (3 minutes, or less near the end of `BUDGET`). If the listen fails another way, as it does at once without the event-subscriptions preview, the pass waits at most 20 seconds, never past T, and polls again. So finished CI and Copilot's review are seen within about 20 seconds.
+
 ```bash
 cat > $J/notes/loop-wait.sh <<'EOF'
 case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac
@@ -153,7 +156,7 @@ while true; do
   [ $((NOW - START)) -ge $BUDGET ] && exit 3
   T=$(( BUDGET - (NOW - START) )); [ $T -gt 180 ] && T=180; [ $T -lt 10 ] && T=10; P=$(date +%s)
   gh event listen --resource $URL --timeout ${T}s --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1 >/dev/null 2>&1
-  rc=$?; if [ $rc -ne 0 ] && [ $rc -ne 8 ]; then W=$(( T - ($(date +%s) - P) )); [ $W -gt 0 ] && sleep $W; fi   # events off (HTTP 403, preview) or failed: wait out the pass, then poll
+  rc=$?; if [ $rc -ne 0 ] && [ $rc -ne 8 ]; then W=$(( T - ($(date +%s) - P) )); [ $W -gt 20 ] && W=20; [ $W -gt 0 ] && sleep $W; fi   # events off (HTTP 403, preview) or failed: wait up to 20 s, never past T, then poll
 done
 EOF
 # bash $J/notes/loop-wait.sh $OWNER $REPO $N $HEAD yes|no 240 [cap seconds]
