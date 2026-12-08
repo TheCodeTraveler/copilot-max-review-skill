@@ -44,7 +44,7 @@ Model roles. Map them to your agent's models; the README has a per-agent table.
 
 Full facts with sources: `references/copilot-max-facts.md`. What this skill relies on:
 - Engine: several independent reviewer agents on models from different providers (snapshot: 4x GPT-6.1 Sol, 2x Claude Opus 5.5, 2x GPT-6 Astra), then an aggregation agent that "reconciles their findings, resolves disagreements, and double-checks accuracy" into ONE review [S 2026-10-28, 2026-11-30]. It is agentic: it reads related code and linked issues, takes the repo's instruction files from the PR head branch, and has shell tools that can build and run tests [S docs, 2026-09-11].
-- Quality: precision 73%, estimated recall 67%, 2.01 findings per review, median about 12 min, average $9.27 [S 2026-11-30]. So roughly 1 in 4 findings was wrong in GitHub's sample: verify every finding before posting [I].
+- Quality: precision 73%, estimated recall 67%, 2.01 findings per review, median about 12 min, average 9.27 USD [S 2026-11-30]. So roughly 1 in 4 findings was wrong in GitHub's sample: verify every finding before posting [I].
 - Output [O, CTM]: one COMMENT review. Its overview has a verdict line, one sentence naming the headline risk, "open issues", "resolved since last review" and "previously missed" lists, and an effort footer. Inline comments are one paragraph (median 378 chars, no suggestion blocks): trigger, concrete wrong outcome, imperative fix, often "add a test that ...".
 - Verdicts seen [O]: 🟡 Changes recommended (open issues), 🔵 Needs a closer look (nothing open, residual risk for a human), 🟢 Approval recommended (Lite and Balanced only, never Max).
 - Re-reviews: with "Review new pushes" on, every push gets a review [S docs]. In CTM, each fix that added guards drew a new reentrancy permutation: CommunityToolkit/Maui#3475 took 6 rounds and #3466 took 12 [O]. Section 5's realistic-scenarios rule stops this.
@@ -77,7 +77,7 @@ Model roles (section 0), accuracy first:
 - Command runner: fetches, builds, test runs, CI watching, all waiting.
 - Checklist model: rule-scan finders (section 4 items 9-13 and 15), the second pass below, and fork-CI setup.
 - Judgment model: context map, judgment finders (items 1-8, 14, 16, 17), verifiers, dedup, report, the posted text. The verify stage cannot recover a bug a finder missed, so judgment finders run on the judgment model [I]. It reviews every checklist and command result from the raw logs and source, never from a summary.
-- GitHub's cross-provider mix (GPT-6.1 Sol + Claude Opus 5.5) raised "critical grounded recall" on ReviewBench from 61.3% to 66.2% at about $3/PR [S 2026-11-30]. If your agent can give subagents models from two providers, split the judgment finders across them. Otherwise get diversity from a second independent pass on the riskiest dimension with a different lens and model; that gain within one model family is unproven [I].
+- GitHub's cross-provider mix (GPT-6.1 Sol + Claude Opus 5.5) raised "critical grounded recall" on ReviewBench from 61.3% to 66.2% at about 3 USD per PR [S 2026-11-30]. If your agent can give subagents models from two providers, split the judgment finders across them. Otherwise get diversity from a second independent pass on the riskiest dimension with a different lens and model; that gain within one model family is unproven [I].
 
 Stages in order. Reference implementation for Claude Code's Workflow tool: `references/claude-code-workflow.md`.
 1. Context, in parallel:
@@ -257,7 +257,7 @@ In code that hasn't changed since last review
 
 - One issue per comment, 2-5 sentences, under about 700 characters before any suggestion. The same defect at several sites gets one comment at the first site that lists the other lines (Copilot clusters these).
 - Low items start the title with "Optional:". Anchor the comment to the line that has to change. A multi-line range uses `start_line` with `line`; both must be in the same diff hunk.
-- The opener goes on every review, inline comment and reply. Look up the first name: `gh api users/<login> --jq '.name // ""' | awk '{print $1}'`, else use the login.
+- The opener goes on every review, inline comment and reply. Look up the first name: `gh api users/<login> --jq '(.name // "") | split(" ")[0] // ""'`, else use the login.
 
 ### 6c. Post, link, reply, resolve
 
