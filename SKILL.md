@@ -6,7 +6,7 @@ license: MIT
 compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq (1.7 or later on Windows), Python 3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
-    updated: "2026-12-07"
+    updated: "2026-12-10"
     examples: "Real Copilot reviews from public CommunityToolkit/Maui pull requests"
 ---
 # Copilot Max-equivalent PR review
@@ -126,7 +126,7 @@ One finder per group; split or merge by PR size. Each item asks: is it true at H
 7. Tests. Each fix has a test that FAILS without it (run it; see "Exceed Copilot").
    - Asserts the observable bug, not just "no throw". Deterministic: no fixed sleeps, generous timeouts on slow emulators, cleanup.
    - The repo's test rules, and realistic flows the change touches but leaves untested.
-8. Docs and scope. API docs accurate on every platform (for .NET: `<summary>`, `<remarks>`, `<exception>`). The PR description, its test list and its "Fixes #N" match the code; no unrelated changes. Samples and docs updated.
+8. Docs and scope. API docs accurate on every platform (for .NET: `<summary>`, `<remarks>`, `<exception>`). The PR title says what the PR changes. Many repos squash-merge with the title as the commit message and build release notes from titles. So a title that still describes the bug report, or misses the main change, is a finding; report it in the overview body, since it has no diff line. The PR description, its test list and its "Fixes #N" match the code; no unrelated changes. Samples and docs updated.
 9. Repo instruction rules. Every applicable `.github/instructions/*.instructions.md`, `copilot-instructions.md`, `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` rule. Cite each rule by path:line in the finding.
 10. Build-mode constraints the repo enforces. For .NET libraries, trimming and NativeAOT: no reflection on unannotated types, no string-path bindings, no `RequiresUnreferencedCode`/`RequiresDynamicCode`, no IL warning suppressions.
 11. Culture. Machine strings (keywords, enum names, URLs, file extensions, generated code, dictionary keys) use ordinal and invariant APIs (.NET: `Ordinal`/`OrdinalIgnoreCase`, `*Invariant`, `InvariantCulture`). Culture-taking APIs need tr-TR (and az-Latn-AZ for casing) tests.
@@ -285,7 +285,7 @@ When it exits, a fresh judgment-model turn reads `RESUME.md`, the ledger and `WA
    - If the author is right, or the scenario is exotic: concede kindly, thank them, withdraw and resolve.
    - Otherwise reply once with evidence (file:line, a failing test, a log).
    - Never reply twice to the same point, and never re-raise a point that was resolved or rejected with a sound reason unless the code changed.
-4. New findings. Run the section 3 finders on the delta only, plus checks that later fixes did not break earlier fixes.
+4. New findings. Run the section 3 finders on the delta only, plus checks that later fixes did not break earlier fixes and that the PR title and description still match the full diff.
    - Defects in unchanged code: report once, as "previously missed", High and realistic only.
 5. Convergence. From round 2, a new finding must be introduced by the new commits or be a realistic High. From round 3, report only blocking items.
    - Stop exotic escalation. Guards stacked on guards for handler-reentrancy permutations are what dragged CommunityToolkit/Maui#3475 to 6 Copilot rounds and #3466 to 12. Report them as Optional or not at all.
@@ -306,7 +306,7 @@ The loop takes a PR you drive (one you can push to) to merge-ready, with this sk
 When:
 - Only when the maintainer asks. Where GitHub Copilot already reviews every push and credits remain, its review is the stronger default: its roster mixes providers, which GitHub measured as better recall than one model repeated (section 3).
 - When Copilot credits are out, suggest the loop as the fallback.
-- The maintainer's request for a PR is the go-ahead for its pushes, its Copilot-thread replies and resolves, `gh pr ready` and the final comment. Record their words and the date in `RESUME.md`.
+- The maintainer's request for a PR is the go-ahead for its pushes, its title and description updates, its Copilot-thread replies and resolves, `gh pr ready` and the final comment. Record their words and the date in `RESUME.md`.
 
 How it differs from sections 6-7:
 
@@ -326,13 +326,15 @@ Each round:
    - Update from the base branch right before every push: fetch it and merge it in (never rebase or force-push a shared PR branch), resolve conflicts, then build and test the merged tree like any other change.
    - Build, run unit tests also under tr-TR, and prove new tests fail without the fix ("Exceed Copilot", section 3).
    - Have the judgment model review the fixes from the raw diff and logs. The checklist model applies its findings; the judgment model checks them again.
-5. Push once, with everything. Record the new head in `RESUME.md` and the ledger.
+   - Re-check the PR title and description against the full diff, and rewrite them, in the repo's title style, where they no longer say what the PR changes. Do it on every push without asking: the loop request covers it, and a title edit is not a push (it starts no Copilot review).
+5. Push once, with everything, and update the PR title and description in the same step. Record the new head in `RESUME.md` and the ledger.
 6. Repeat on the delta with section 7's convergence rules (step 5). Don't wait out CI: start the next review when the push lands, and let the command runner watch CI and, when one runs, Copilot's review (`references/commands.md`, "Loop wait"; `EXPECT_COPILOT=no` when those credits are used up with no additional budget, or nothing reviews pushes). Their fixes join the same next push.
 
 Clean means all of:
 - Your review of the head leaves nothing to change (no open ledger item besides recorded exotic ones).
 - GitHub's Copilot review of that head has nothing real open, when one runs (none arrives once the credits that pay for it are used up with no additional usage budget left; never wait for one).
 - PR CI is green at the head.
+- The PR title and description say what the head changes.
 
 Then:
 - Mark the PR ready for review if it is a draft: `gh pr ready $N -R $OWNER/$REPO`.
@@ -343,7 +345,7 @@ Then:
 
 GitHub actions:
 - Post, reply, resolve or approve only with the maintainer's go-ahead for THAT PR. Record their words and the date in `RESUME.md`. Without it, save the drafts and show them.
-- Never push or commit to the author's branch. Never edit their PR description or labels, and never use "Fix with Copilot", unless the maintainer asks.
+- Never push or commit to the author's branch. Never edit their PR title, description or labels, and never use "Fix with Copilot", unless the maintainer asks.
 - Never request a Copilot review: no `requestCopilotCodeReview`, `requestReviews`/`requestReviewsByLogin`/`rerequestReviews` with the Copilot bot, `gh pr edit --add-reviewer @copilot`, `gh pr create --reviewer @copilot` or `POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review`. That's the maintainer's call, and it spends their Copilot credits.
 - Fork CI, where the project allows it: a branch on `<fork>` with no PR, a noreply commit email, and only the workflows the run needs. Never open a PR from it, and never push its commits elsewhere. Delete the branch, not the fork, when done.
 - Use full cross-repo references (`CommunityToolkit/Maui#3475`). No local paths, emails, hostnames or tokens in anything posted.
