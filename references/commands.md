@@ -18,6 +18,7 @@ OWNER=<owner> REPO=<repo> N=<number>          # the PR to review
 [[ $REVIEW_ROOT != *[[:space:]]* ]] || { echo 'REVIEW_ROOT must not contain spaces: use another absolute path (on Windows, such as C:/reviews)'; exit 1; }
 J=$REVIEW_ROOT/pr-$N-review; mkdir -p $J/{evidence,review,notes}
 gh pr view $N -R $OWNER/$REPO --json number,title,url,author,body,labels,isDraft,state,baseRefName,baseRefOid,headRefName,headRefOid,headRepositoryOwner,headRepository,maintainerCanModify,mergeable,mergeStateStatus,reviewDecision,files,commits,closingIssuesReferences > $J/evidence/pr.json
+gh repo view $OWNER/$REPO --json viewerPermission > $J/evidence/permission.json   # ADMIN or MAINTAIN: design review (SKILL.md section 3a)
 HEAD=$(jq -r .headRefOid $J/evidence/pr.json)
 # Persistent clone at the exact head: full files, callers, history, builds
 [ -d $J/clone ] || git clone --filter=blob:none https://github.com/$OWNER/$REPO.git $J/clone

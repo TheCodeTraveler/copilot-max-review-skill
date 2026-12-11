@@ -1,17 +1,17 @@
 ---
 name: copilot-max-review
 description: |
-    Review a GitHub pull request the way GitHub Copilot code review does at Max effort, and go further: a context map, several independent finders, two independent checks per finding (refute, then realism and severity), builds and tests, then one review in Copilot's overview format with inline comments and re-review rounds until it converges. Also runs the "CoPilot Max Review Loop" on a PR you can push to: review the pushed head without posting, fix every real finding, push once, repeat until clean, then mark the PR ready and post one approval comment. Use when asked for a "Copilot Max review", a "Copilot-style review", the "CoPilot Max Review Loop", or a PR review while Copilot code review credits are out.
+    Review a GitHub pull request the way GitHub Copilot code review does at Max effort, and go further: a context map, several independent finders, a design review on repos you maintain, two independent checks per finding (refute, then realism and severity), builds and tests, then one review in Copilot's overview format with inline comments and re-review rounds until it converges. Also runs the "CoPilot Max Review Loop" on a PR you can push to: review the pushed head without posting, fix every real finding, push once, repeat until clean, then mark the PR ready and post one approval comment. Use when asked for a "Copilot Max review", a "Copilot-style review", the "CoPilot Max Review Loop", or a PR review while Copilot code review credits are out.
 license: MIT
 compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq (1.7 or later on Windows), Python 3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
-    updated: "2026-12-10"
+    updated: "2026-12-11"
     examples: "Real Copilot reviews from public CommunityToolkit/Maui pull requests"
 ---
 # Copilot Max-equivalent PR review
 
-Use this to review a pull request the way GitHub Copilot code review does at Max effort, and go further. Section 8 (CoPilot Max Review Loop) uses the same review on your own PR to fix instead of post. Written 2026-12-04 from the research in `references/` and real Copilot Max reviews on public CommunityToolkit/Maui pull requests; the loop was added 2026-12-05. Not affiliated with GitHub.
+Use this to review a pull request the way GitHub Copilot code review does at Max effort, and go further. Section 8 (CoPilot Max Review Loop) uses the same review on your own PR to fix instead of post. Written 2026-12-04 from the research in `references/` and real Copilot Max reviews on public CommunityToolkit/Maui pull requests; the loop was added 2026-12-05 and the design review (section 3a) 2026-12-11. Not affiliated with GitHub.
 
 Tags: [S] sourced (URL in `references/sources.md`), [O] observed in real Copilot reviews or via `gh` on 2026-12-04, [I] inferred or uncertain. Fact-check log: `references/05-factcheck.md`. CTM = CommunityToolkit/Maui and AABP = TheCodeTraveler/AsyncAwaitBestPractices, the two public repos the observations come from.
 
@@ -19,9 +19,10 @@ Tags: [S] sourced (URL in `references/sources.md`), [O] observed in real Copilot
 
 Hard rules, even if nothing else fits in context:
 - Post, reply, resolve, approve or push only with the maintainer's go-ahead for THAT PR. Without it, save the drafts and show them.
-- Never push or commit to someone else's PR branch. Never request a Copilot review from inside this skill.
+- Never push or commit to someone else's PR branch, except in a loop the maintainer asked for on that PR (section 8). Never request a Copilot review from inside this skill.
 - Every GitHub post starts with your AI-disclosure opener.
 - Realistic scenarios only (section 5). Verify every finding before it goes anywhere.
+- Where you (the gh account running the skill) have maintain or admin permission on the repo, every review and every loop includes a design review (section 3a), and you have the final say on design.
 - Nothing posted contains a local path, email address, hostname or token.
 
 Set these once, in your agent's instructions file or in the prompt. If one is unset and can't be inferred, ask before starting:
@@ -30,13 +31,13 @@ Set these once, in your agent's instructions file or in the prompt. If one is un
 |---|---|---|
 | `$REVIEW_ROOT` | Persistent folder for job files, with no spaces in its path. It must survive a reboot: never `/tmp` or a scratch folder | `~/reviews` |
 | `<OPENER>` | AI-disclosure opener for every GitHub post | `Hi <first name>! This is <your name>'s Claude.` With no single addressee: `This is <your name>'s Claude.` |
-| the maintainer | The person whose go-ahead every post, push and approval needs | You |
+| the maintainer | The person whose go-ahead every post, push and approval needs, and who has the final say on design | You |
 | `<your checkout>` | Your everyday working copy. The review never builds in it or writes to it | `~/src/<repo>` |
 | `<fork>` | Optional public fork for CI runs on branches with no PR | `<you>/<repo>` |
 | Repo rules | The reviewed repo's instruction files and maintainer decisions | Keep them in the repo's `AGENTS.md`, `CLAUDE.md` or `.github/instructions`, or under `## copilot-max-review` in your personal config. Don't edit SKILL.md: `git pull` would conflict |
 
 Model roles. Map them to your agent's models; the README has a per-agent table.
-- Judgment: context map, judgment finders, both verifier lenses, dedup, report and posted text. Example: Claude Opus 5.5.
+- Judgment: context map, judgment finders, the design review, both verifier lenses, dedup, report and posted text. Example: Claude Opus 5.5.
 - Checklist: rule-scan finders and the second independent pass. Example: Claude Sonnet 5.5.
 - Command runner: fetches, builds, test runs, CI watching and all waiting. Example: Claude Haiku 5.5.
 
@@ -56,6 +57,7 @@ The command runner fetches these into the job folder `J=$REVIEW_ROOT/pr-<N>-revi
 - PR metadata, the diff at HEAD, and a persistent clone at the exact head (`$J/clone`) with the merge base (BASE).
 - Every review, inline comment and conversation comment from all reviewers, and every review thread with its resolution state.
 - Linked issues, CI check runs at HEAD with the logs of failures, and the dependency diff between BASE and HEAD.
+- Your permission on the repo (`permission.json`): `ADMIN` or `MAINTAIN` turns on the design review (section 3a).
 
 Then the context-map agent reads, in `$J/clone`:
 - Every changed file in full at HEAD, and its base version (`git show $BASE:<path>`). Every deleted or moved line: what behavior left with it?
@@ -69,14 +71,14 @@ Then the context-map agent reads, in `$J/clone`:
 
 ## 3. Review procedure
 
-Stages: context map -> parallel dimension finders -> dedup -> adversarial verify per finding (independent lenses) -> calibrate -> write-up. This mirrors Max (independent reviewers + an aggregator that double-checks accuracy) and adds a separate per-finding verify stage with refute-first lenses, as Claude Code review does [S 2026-11-30; Claude Code review docs; Adversarial Review paper].
+Stages: context map -> parallel dimension finders, with the design review (section 3a) alongside -> dedup -> adversarial verify per finding (independent lenses) -> calibrate -> write-up. This mirrors Max (independent reviewers + an aggregator that double-checks accuracy) and adds a separate per-finding verify stage with refute-first lenses, as Claude Code review does [S 2026-11-30; Claude Code review docs; Adversarial Review paper].
 
-Before launching: create `$J/RESUME.md` (task, PR, head SHA, the maintainer's go-ahead quote and date, layout, next steps). Append after every launch, result and decision. Keep a ledger at `$J/review/ledger.json`: one entry per finding with id, title, severity, path:line, thread id, round, status (open | resolved | disputed | withdrawn) and evidence.
+Before launching: create `$J/RESUME.md` (task, PR, head SHA, the maintainer's go-ahead quote and date, layout, next steps). Append after every launch, result and decision. Keep a ledger at `$J/review/ledger.json`: one entry per finding with id, title, severity, path:line, thread id, round, status (open | resolved | disputed | withdrawn) and evidence. Design rulings are entries too, with status open | applied | conceded | decided-by-maintainer, and the decision and its date.
 
 Model roles (section 0), accuracy first:
 - Command runner: fetches, builds, test runs, CI watching, all waiting.
 - Checklist model: rule-scan finders (section 4 items 9-13 and 15), the second pass below, and fork-CI setup.
-- Judgment model: context map, judgment finders (items 1-8, 14, 16, 17), verifiers, dedup, report, the posted text. The verify stage cannot recover a bug a finder missed, so judgment finders run on the judgment model [I]. It reviews every checklist and command result from the raw logs and source, never from a summary.
+- Judgment model: context map, judgment finders (items 1-8, 14, 16, 17), every design-review agent, verifiers, dedup, report, the posted text. The verify stage cannot recover a bug a finder missed, so judgment finders run on the judgment model [I]. It reviews every checklist and command result from the raw logs and source, never from a summary.
 - GitHub's cross-provider mix (GPT-6.1 Sol + Claude Opus 5.5) raised "critical grounded recall" on ReviewBench from 61.3% to 66.2% at about 3 USD per PR [S 2026-11-30]. If your agent can give subagents models from two providers, split the judgment finders across them. Otherwise get diversity from a second independent pass on the riskiest dimension with a different lens and model; that gain within one model family is unproven [I].
 
 Stages in order. Reference implementation for Claude Code's Workflow tool: `references/claude-code-workflow.md`.
@@ -86,16 +88,17 @@ Stages in order. Reference implementation for Claude Code's Workflow tool: `refe
    - The judgment model writes `context-map.md`: PR intent and intentional design decisions; the realistic flows; every changed symbol with callers, callees and event raisers (file:line); state machines with a transition table; BASE vs HEAD behavior including deleted lines; platform parity; upstream contracts at the pinned tag; every prior review thread with status and claimed fix; files not reviewed; a risk map and per-dimension plan.
    - Optional fork CI that proves which new tests fail without the fix ("Exceed Copilot" below).
 2. Find: spawn one subagent per section 4 group, all in parallel. Each reads the context map (and verifies what it uses), then the changed files in full. Only realistic flows. Zero findings is a fine result; never pad. Add a `prior-findings` finder (closure of every earlier thread) when other reviewers have commented. A dead finder gets one retry; if it dies again, stop. Never skip a dimension.
-3. Merge: combine findings with the same root cause, keeping all evidence and the best scenario. Drop items the ledger shows as resolved or rejected with a sound reason, unless the code changed since.
-4. Verify, per finding: spawn two fresh subagents in parallel, one per lens:
+3. Design, alongside Find, when it runs (section 3a). Its rulings skip Merge and Verify and go straight to Report.
+4. Merge: combine findings with the same root cause, keeping all evidence and the best scenario. Drop items the ledger shows as resolved or rejected with a sound reason, unless the code changed since.
+5. Verify, per finding: spawn two fresh subagents in parallel, one per lens:
    - REFUTE: state the best counter-argument first, then trace the code at HEAD. Default `is_real=false` unless the code behaves as claimed. Check whether it is an intentional, documented design decision. Cite file:line; never infer behavior from names.
    - REALISM AND SEVERITY: would a real app developer write or hit this? Calibrate by section 5 and decide `blocks_approval`.
    - High only, a REPRODUCE lens: the checklist model writes the smallest failing test on a scratch branch, the command runner runs it, the judgment model reads the log.
-5. Report: keep a finding only if REFUTE says it is real and severity is not Drop. Where the lenses disagree, re-read the code and decide, writing why. Check every inline line is inside a diff hunk at HEAD. Write `REPORT.md` (verdict, findings, closure of prior threads, build/test/fork-CI results, positives, dropped findings with reasons) and the drafts `body.md` and `comments.json` (section 6).
+6. Report: keep a finding only if REFUTE says it is real and severity is not Drop. Where the lenses disagree, re-read the code and decide, writing why. Check every inline line is inside a diff hunk at HEAD. Write `REPORT.md` (verdict, findings, design rulings, closure of prior threads, build/test/fork-CI results, positives, dropped findings with reasons) and the drafts `body.md` and `comments.json` (section 6).
 
 Then the orchestrating judgment session checks `REPORT.md` against the raw evidence, edits the drafts, validates lines (6c) and posts. On a re-review round, the finders get only `git diff LAST..HEAD` plus the open ledger items (section 7).
 
-No parallel subagents or workflow tool? Run the same stages one after another. Write each stage's output to a file under `$J`, and start every finder and every verifier lens in a fresh context (a new subagent or a new session) that gets only the context map, the code and its one task, never another finder's or lens's conclusions: that independence is what makes the checks worth running. Launch every stage from the top-level session, since nesting limits differ between agents, and keep finders and verifiers read-only. It takes longer; the stages and checks stay the same.
+No parallel subagents or workflow tool? Run the same stages one after another. Write each stage's output to a file under `$J`, and start every finder, designer and verifier lens in a fresh context (a new subagent or a new session) that gets only the context map, the code and its one task, never another finder's, designer's or lens's conclusions: that independence is what makes the checks worth running. Launch every stage from the top-level session, since nesting limits differ between agents, and keep finders, designers and verifiers read-only. It takes longer; the stages and checks stay the same.
 
 Exceed Copilot, every round:
 - Build every changed project. Run the unit tests at HEAD, then again under a Turkish culture (tr-TR), whose casing (i/İ, ı/I) and comma decimals break culture-default string and number code. Example for .NET on macOS or Linux: `LANG=tr_TR.UTF-8 LC_ALL=tr_TR.UTF-8 dotnet test`. On Windows, .NET ignores `LANG` and `LC_ALL`: use the test framework's culture option (xUnit v3 on Microsoft Testing Platform: `dotnet test -- --culture tr-TR`; under VSTest: `"culture": "tr-TR"` in `xunit.runner.json`) or a fixture that sets `CultureInfo.DefaultThreadCurrentCulture`. On every OS, confirm the run really used tr-TR (a log line or a culture-sensitive test) before the review claims it. Add de-DE, sv-SE or ar-SA when code formats numbers.
@@ -106,6 +109,32 @@ Exceed Copilot, every round:
 - Enforce all repo rules, including the ones Copilot skipped in CTM: naming, comment rules, culture, OS-version annotations [O].
 - Size: GitHub's Max sample averaged 2.01 findings per review [S]; CTM Max rounds ranged 0-16 [O]. Post every verified, realistic finding and nothing else.
 - Timing: record each stage's actual duration in `RESUME.md` and estimate from those numbers.
+
+### 3a. Design review
+
+A maintainer is responsible for the repo's design, so the maintainer reviews it at least once per PR and has the final say.
+
+When:
+- Every review and every loop, when `permission.json` (section 2) shows `ADMIN` or `MAINTAIN`. With write, triage or read permission it is optional: offer it. Without maintain or admin permission, rulings are suggestions, recorded as Low "Optional" items: they don't block APPROVE or Clean, and the repo's maintainers decide disputes.
+- Round 1, on the full diff (or the first round that runs it). After that, only when new commits change a design decision (new or changed public API, a new pattern or abstraction, a restructure), and only on those decisions.
+
+Stages, all on the judgment model, after the context map and in parallel with Find. Notes go in `design/` in the round folder.
+1. Extract the significant design decisions: public API shape and naming, how existing public types are extended (breaking or not), patterns and abstractions, per-platform or per-component approaches, ownership and lifecycle, the error model, threading, the test strategy, samples and docs. For each: the PR's choice (file:line), the requirements it must meet, and earlier maintainer input in the threads.
+2. Per decision, three independent designers, each in a fresh context. Each works out the best design FIRST, then compares it with the PR's choice:
+   - App developer: natural, discoverable, consistent with the rest of the library, future-proof.
+   - Maintainer: smallest, most consistent with existing patterns, least breaking, easy to test and keep correct.
+   - Platform and runtime: what the platforms or runtime support reliably, and the edge flows.
+3. A judge per decision rules keep, small change or change. A change must be worth its cost: code, tests, docs and breaking impact. The judge notes when a ruling would reverse an earlier maintainer decision.
+4. A synthesis makes the rulings consistent with each other and writes `DESIGN.md`: decision, ruling and one-line why, plus the recommended design and its cost for each change.
+
+Rulings:
+- Intentional design is in scope. Section 5's exemption for intentional design decisions covers the bug finders only; the design review weighs every significant decision, even one the PR calls intentional.
+- The designers and the judge are a ruling's check, so rulings skip Merge and Verify. Each cites file:line.
+- Each "change" or "small change" ruling is a finding with the badge **Design** (6a, 6b) and a ledger entry.
+  - While open, it blocks APPROVE (section 7) and Clean (section 8).
+  - It closes when applied (by the author, or by you in section 8, step 2), conceded to the author (section 7, step 3), or decided by the maintainer in a way that drops it (decided-by-maintainer).
+  - A decision by the maintainer that keeps or changes the ruling leaves it, as decided, open until applied. Don't argue it again.
+  - A ruling on public API or architecture ("change" or "small change") is never closed by conceding without the maintainer's OK.
 
 ## 4. Dimensions checklist
 
@@ -163,6 +192,7 @@ Applies only when reviewing CommunityToolkit/Maui. For other repos, the rules co
 
 Blocks approval:
 - Any verified High.
+- An open blocking design ruling (section 3a).
 - A Medium that is a realistic behavior bug, a missing test for a realistic flow the PR changes, or public docs that mislead callers.
 - A repo-rule violation in shipped library code that the maintainers enforce.
 - A build or test failure caused by the PR, CI included.
@@ -177,7 +207,7 @@ Do not report:
 - Style preferences that no repo rule states.
 - Anything repo instructions say not to ask for (CTM examples in section 4a).
 - Points the author already rejected with a sound reason, unless the code changed.
-- Intentional design decisions stated in the PR, an issue or the code, unless they cause a realistic bug. (In a 2026 study of agent review comments from Copilot, Cursor and Codex, "intentional design decision" was the most common reason developers did not adopt one [S "Go Home Copilot"].)
+- Intentional design decisions stated in the PR, an issue or the code, unless they cause a realistic bug. (In a 2026 study of agent review comments from Copilot, Cursor and Codex, "intentional design decision" was the most common reason developers did not adopt one [S "Go Home Copilot"].) Bug finders only: the design review (section 3a) weighs every significant decision.
 - Claims without a file:line citation.
 
 ## 6. Output format
@@ -187,7 +217,7 @@ Post ONE review per round: an overview body plus inline comments, in a single re
 ### 6a. Overview body (mirrors Copilot's ccr-overview-v2)
 
 Verdict and event:
-- 🟡 Changes recommended: a blocking item is open. Event COMMENT. Use REQUEST_CHANGES only when the maintainer asks.
+- 🟡 Changes recommended: a blocking item or a blocking design ruling is open. Event COMMENT. Use REQUEST_CHANGES only when the maintainer asks.
 - 🔵 Needs a closer look: nothing blocking is open, but something needs a human; name it.
 - 🟢 Approval recommended: nothing blocking is open; Low or Optional items may remain. Event APPROVE only with the maintainer's authorization for this PR, otherwise COMMENT.
 
@@ -200,10 +230,19 @@ Verdict and event:
 <ONE sentence: the headline risk as a defect statement (for 🟢 or 🔵: what is left for a human, or why it is ready).>
 
 <details open>
-<summary><strong>2 open issues</strong></summary>
+<summary><strong>3 open issues</strong></summary>
 
 - **High** [Ignore stale READY callbacks after a source replacement](<thread link>) · New
+- **Design** [<Imperative title of the recommended design change>](<thread link>) · New
 - **Medium** [Test retrying the same source after a failure](<thread link>) · New
+</details>
+
+<details open>
+<summary><strong>Design review</strong></summary>
+
+| Decision | Ruling | Why |
+|---|---|---|
+| <decision, `File.cs:123`> | Keep, Small change or Change | <one line> |
 </details>
 
 <details>
@@ -241,6 +280,7 @@ In code that hasn't changed since last review
 
 - Omit empty sections. When nothing is open, write `**No open issues** 🎉` in place of the open list. Low exotic items go in a collapsed "Optional (not blocking)" list, one line each. On round 1 you may add Copilot's collapsed "What changed in this PR" (1-2 sentences, 3 bullets).
 - Findings on lines outside the diff go in the body ("previously missed", or "outside the diff" for new code paths), never inline.
+- Show the Design review section in rounds that ran it (section 3a). A design finding with no diff line gets its full text there, under the table.
 - Thread links do not exist before posting. Post with plain titles, then link them and update the body (6c).
 
 ### 6b. Inline comment
@@ -257,6 +297,7 @@ In code that hasn't changed since last review
 
 - One issue per comment, 2-5 sentences, under about 700 characters before any suggestion. The same defect at several sites gets one comment at the first site that lists the other lines (Copilot clusters these).
 - Low items start the title with "Optional:". Anchor the comment to the line that has to change. A multi-line range uses `start_line` with `line`; both must be in the same diff hunk.
+- A design finding uses **Design** as its severity. It names the PR's choice, the recommended design, why it is worth the change, and what the change costs.
 - The opener goes on every review, inline comment and reply. Look up the first name: `gh api users/<login> --jq '(.name // "") | split(" ")[0] // ""'`, else use the login.
 
 ### 6c. Post, link, reply, resolve
@@ -280,19 +321,28 @@ When it exits, a fresh judgment-model turn reads `RESUME.md`, the ledger and `WA
 1. Delta. Tag each reviewed head locally (`git -C $J/clone tag review-r<K> <sha>`): a force push can remove it from the remote. Use `git diff LAST..HEAD`. If the author merged the base branch in, that diff includes base commits: diff the two PR diffs instead (`git diff $(git merge-base origin/<base> LAST) LAST` vs the same for HEAD). After a rebase, use `git range-diff LAST...HEAD`, or review the whole diff again.
 2. Closure check of every open ledger item, against the code:
    - Is the fix present and correct, and does the test exist, assert the bug, and fail without the fix? Mark it resolved, still open, or disputed.
+   - A design ruling is applied once the code matches it, or an equivalent the judge accepts.
    - Reply in each thread: resolved = thanks plus the commit and the evidence, then resolve YOUR thread; still open = one reply saying exactly what is missing.
 3. Disputes. Give the author's argument to a fresh judgment-model refute lens.
    - If the author is right, or the scenario is exotic: concede kindly, thank them, withdraw and resolve.
    - Otherwise reply once with evidence (file:line, a failing test, a log).
    - Never reply twice to the same point, and never re-raise a point that was resolved or rejected with a sound reason unless the code changed.
+   - Design findings: a fresh judgment-model judge weighs the author's answer against the designers' notes.
+     - If the author is right, concede kindly (on public API or architecture, only with the maintainer's OK).
+     - Otherwise reply once with the reasoning.
+     - If they still disagree, ask the maintainer to decide, with both positions and a recommendation.
+     - Record the decision and its date in the ledger and `RESUME.md`, and state it kindly in the thread as the maintainer's decision (the one exception to "never reply twice").
+     - When the decision favors the author, never re-raise it unless the code changes.
+     - When it keeps or changes the ruling, the ruling stays open until applied; don't argue it again.
 4. New findings. Run the section 3 finders on the delta only, plus checks that later fixes did not break earlier fixes and that the PR title and description still match the full diff.
+   - If the design review hasn't run on this PR yet, run it on the full diff. Otherwise run it again only if the delta changes a design decision, and only on those decisions (section 3a).
    - Defects in unchanged code: report once, as "previously missed", High and realistic only.
-5. Convergence. From round 2, a new finding must be introduced by the new commits or be a realistic High. From round 3, report only blocking items.
+5. Convergence. From round 2, a new finding must be introduced by the new commits or be a realistic High. From round 3, report only blocking items. Rulings from the design review's first run are exempt; after that, only decisions the new commits add or change.
    - Stop exotic escalation. Guards stacked on guards for handler-reentrancy permutations are what dragged CommunityToolkit/Maui#3475 to 6 Copilot rounds and #3466 to 12. Report them as Optional or not at all.
-6. Post one review for the round (section 6) with Open, Resolved since last review and Previously missed. Update the ledger and `RESUME.md`, then relaunch the watcher with the new LAST and SINCE.
+6. Post one review for the round (section 6) with Open (design rulings included), Resolved since last review and Previously missed, plus the Design review table when it ran this round. Update the ledger and `RESUME.md`, then relaunch the watcher with the new LAST and SINCE.
 
 APPROVE (event APPROVE, short kind body, 🟢) only when all of these hold:
-- No blocking item is open, and every dispute has an evidence-backed reply.
+- No blocking item or blocking design ruling is open, and every dispute has an evidence-backed reply.
 - Build and unit tests pass at HEAD, tr-TR included, and CI at HEAD is green (or only failures proven unrelated and pre-existing).
 - The maintainer authorized approval for THIS PR. Record their words and the date in `RESUME.md`.
 - If a commit lands after approval, review the delta the same way. Branch protection may dismiss the approval.
@@ -301,11 +351,12 @@ Stop the watcher when the PR is merged or closed, or the maintainer says stop. T
 
 ## 8. CoPilot Max Review Loop (your own PRs)
 
-The loop takes a PR you drive (one you can push to) to merge-ready, with this skill's review in place of GitHub's.
+The loop takes a PR you drive (one you can push to) to merge-ready, with this skill's review in place of GitHub's. Each round runs the full review, sections 2-5 including the design review (section 3a), so the loop inherits every review rule; only posting is replaced by fixing.
 
 When:
 - Only when the maintainer asks. Where GitHub Copilot already reviews every push and credits remain, its review is the stronger default: its roster mixes providers, which GitHub measured as better recall than one model repeated (section 3).
 - When Copilot credits are out, suggest the loop as the fallback.
+- A contributor's PR qualifies only when the maintainer asks for the loop on it and you can push to its head branch. Check `pr.json` (`headRepositoryOwner`, `maintainerCanModify`) and `gh repo view <head owner>/<head repo> --json viewerPermission`: either `maintainerCanModify` is true (a fork branch), or you have write permission on the head repository (a same-repo branch, where GitHub reports `maintainerCanModify` false). Otherwise review it as in sections 6-7.
 - The maintainer's request for a PR is the go-ahead for its pushes, its title and description updates, its Copilot-thread replies and resolves, `gh pr ready` and the final comment. Record their words and the date in `RESUME.md`.
 
 How it differs from sections 6-7:
@@ -316,11 +367,13 @@ How it differs from sections 6-7:
 | Who fixes | The author | You do, on your branch |
 | A round starts on | The author's push (watcher) | Your own push |
 | GitHub's Copilot review | Never requested | Handled too, where a ruleset or the author's settings review every push |
+| Design rulings (section 3a) | Posted; the author answers, and the maintainer decides disputes | You apply them; some ask the maintainer first (step 2) |
 | Done | APPROVE review with the maintainer's authorization | Clean (below), then ready for review + one PR comment |
 
 Each round:
-1. After a push, run sections 2-5 on the pushed head: the full diff in round 1, the delta after that (section 7, step 1). Stop at `REPORT.md`. Skip 6c: no review, no inline comments, no replies to your own findings.
+1. After a push, run sections 2-5, design review included, on the pushed head: the full diff in round 1, the delta after that (section 7, step 1). Stop at `REPORT.md`. Skip 6c: no review, no inline comments, no replies to your own findings.
 2. Fix every real finding (kept by the verify stage, section 3), small safe Low ones included. Make the fixes in `$J/clone` on the PR's head branch (`cd $J/clone && gh pr checkout $N`). Push to the head repository and branch from `pr.json` (`headRepositoryOwner`, `headRepository`, `headRefName`), never to the base repo's default branch. Only exotic ones (section 5, "Never blocks") may stay; mark each `withdrawn` in the ledger with the reason.
+   - Apply every "change" and "small change" design ruling. Ask the maintainer first (plain words, the options, a recommendation) when one changes public API shape or naming, changes released behavior, or reverses another maintainer's earlier decision.
 3. Handle the GitHub Copilot review the push triggered, only when one actually runs (none arrives once the credits that pay for it are used up with no additional usage budget left; never wait for one). Miss none: every unresolved review thread (GraphQL `reviewThreads`, paginated, outdated ones included), every Copilot review body's notes and its list of earlier open issues, and Copilot's PR conversation comments. Fix the real ones. After the push, reply in each thread (with your opener) with the fixing commit or the reason it needs no change, then resolve it.
 4. Before the next push:
    - Update from the base branch right before every push: fetch it and merge it in (never rebase or force-push a shared PR branch), resolve conflicts, then build and test the merged tree like any other change.
@@ -333,19 +386,21 @@ Each round:
 Clean means all of:
 - Your review of the head leaves nothing to change (no open ledger item besides recorded exotic ones).
 - GitHub's Copilot review of that head has nothing real open, when one runs (none arrives once the credits that pay for it are used up with no additional usage budget left; never wait for one).
+- No blocking design ruling is open (section 3a).
 - PR CI is green at the head.
 - The PR title and description say what the head changes.
 
 Then:
 - Mark the PR ready for review if it is a draft: `gh pr ready $N -R $OWNER/$REPO`.
 - Post one PR conversation comment that starts with your opener for no single addressee (for example "This is <your name>'s Claude."). It says the Copilot Max review of `<short sha>` came back clean, lists what was verified (build, tests incl. tr-TR, the green CI run link), and says the PR has your agent's approval to merge (for example "<your name>'s Claude approves merging"). A comment, not an APPROVE review: "Pull request authors cannot approve their own pull requests" (GitHub docs).
+- On a contributor's branch, the comment is addressed to the author: it starts with `<OPENER>` (not the no-addressee form) and also says which design changes you made and why. Give the "authors cannot approve" reason only on your own PR. If the author objects, iterate as in section 7, step 3; the maintainer has the final say.
 - Record the comment URL in `RESUME.md`, then do the shutdown steps in section 9.
 
 ## 9. Rules and guardrails
 
 GitHub actions:
 - Post, reply, resolve or approve only with the maintainer's go-ahead for THAT PR. Record their words and the date in `RESUME.md`. Without it, save the drafts and show them.
-- Never push or commit to the author's branch. Never edit their PR title, description or labels, and never use "Fix with Copilot", unless the maintainer asks.
+- Never push or commit to the author's branch, except in a loop the maintainer asked for on that PR (section 8). Never edit their PR title, description or labels, and never use "Fix with Copilot", unless the maintainer asks.
 - Never request a Copilot review: no `requestCopilotCodeReview`, `requestReviews`/`requestReviewsByLogin`/`rerequestReviews` with the Copilot bot, `gh pr edit --add-reviewer @copilot`, `gh pr create --reviewer @copilot` or `POST /repos/{owner}/{repo}/pulls/{pull_number}/copilot-code-review`. That's the maintainer's call, and it spends their Copilot credits.
 - Fork CI, where the project allows it: a branch on `<fork>` with no PR, a noreply commit email, and only the workflows the run needs. Never open a PR from it, and never push its commits elsewhere. Delete the branch, not the fork, when done.
 - Use full cross-repo references (`CommunityToolkit/Maui#3475`). No local paths, emails, hostnames or tokens in anything posted.
@@ -368,6 +423,8 @@ Rules for every agent prompt (paste as `RULES`, after filling the placeholders):
 - Realistic scenarios only: judge flows real app developers write or hit. Exotic multi-handler reentrancy chains, degenerate values
   and several handlers writing the same state never block; report them at most as Low with realistic=false.
 - Evidence over assertion: cite file:line at HEAD or BASE, a log line, or a permalink at a full SHA. Never infer behavior from names.
+- Bug finders and verifiers skip intentional design decisions unless they cause a realistic bug; design agents weigh every
+  significant decision, intentional or not.
 - Repo rules apply: <the reviewed repo's key rules from its instruction files (section 2); section 4a only for CommunityToolkit/Maui>.
 - Model roles: the command runner runs commands and does all waiting; the checklist model runs checklist finders; the judgment
   model finds judgment bugs and judges everything from raw evidence. Never sit in a wait.
