@@ -133,7 +133,7 @@ After a push in the CoPilot Max Review Loop, a command-runner agent calls this i
 
 Choose `EXPECT_COPILOT`:
 - `yes` when a ruleset or "Review new pushes" reviews every push and something still pays for it: credits remain, an additional usage budget has room left, or the organization pays ([GitHub docs](https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/code-review)).
-- `no` otherwise: no review comes then, and the loop never waits for one.
+- `no` otherwise: no review comes then, and the loop never waits for one. Always use it after the final push (SKILL.md, section 7a).
 
 Checks that haven't registered yet count as pending, so a repo with no CI never exits 0: don't use this script there.
 
