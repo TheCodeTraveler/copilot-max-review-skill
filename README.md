@@ -356,7 +356,7 @@ The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folde
 | Your findings | Posted: one review per round, after your go-ahead | Never posted; you fix them |
 | Design review (repos you maintain) | Posted as a section plus findings; the agent iterates with the author, and you decide disputes | You apply the rulings; one that changes public API, released behavior or another maintainer's earlier decision asks you first |
 | A round starts on | The author's push | Your push, except the final one |
-| Only small (Low) suggestions left | The author implements them; no further review needed | You implement them; no further review needed after the push |
+| Only small (Low) suggestions left | The author implements them; no further review needed | You implement them and run one more round before the push; no review after it |
 | Done | An APPROVE review, only with your authorization for that PR | Clean; then mark the PR ready and post one approval comment |
 
 **Asking for the loop is your go-ahead** for its pushes to that PR, its title and description updates, its replies and resolves on Copilot threads, `gh pr ready` and the final comment.
@@ -365,9 +365,9 @@ Each loop round:
 1. Review the pushed head without posting, design review included: the full diff first, then only the new commits. Each round runs the whole review, so the loop inherits every review rule.
 2. Fix every real finding, small Low ones included, and apply the design rulings. Only exotic findings may stay, with the reason recorded.
 3. If a ruleset or your own Copilot settings review every push and a review actually runs, handle it too: every unresolved thread, review-body note and conversation comment. After the push, reply in each thread and resolve it. Never wait for one: none arrives once the credits that pay for it are used up and no additional usage budget is left (`EXPECT_COPILOT=no` in the Loop wait block of `references/commands.md`; code reviews are blocked when the user reaches their budget, [docs][gh-cr], [billing][gh-billing]).
-4. Before pushing: update from the base branch by merging it in (never rebase or force-push), then build, run the tests (tr-TR too), prove new tests fail without the fix, and have the judgment model review the fixes. Re-check the PR title and description against the full diff.
+4. Before pushing: update from the base branch by merging it in (never rebase or force-push), then build, run the tests (tr-TR too), prove new tests fail without the fix, and have the judgment model review the fixes. If the round found only small (Low) suggestions, run one more round on the fixes, and check any new fixes the same way. Re-check the PR title and description against the full diff.
 5. Push once, with everything, and update the PR title and description in the same step.
-6. Repeat until a round finds nothing serious. If it found small (Low) suggestions, implement them and run one more round before you push. If that round finds only small things too, implement them and push: that push is the final one and needs no further review.
+6. Repeat, unless that extra round found nothing or only small things. Then the push was the final one and needs no further review.
 
 Billing: where Copilot reviews every push (a ruleset, or your own "Review new pushes" setting), each loop push also starts a Copilot review. When a repository requests it automatically, the AI credits are attributed to the PR author. If an admin hasn't saved a billing choice, reviews tied to members with paid Copilot licenses are billed to the organization that owns the repository ([docs][gh-cr]).
 
