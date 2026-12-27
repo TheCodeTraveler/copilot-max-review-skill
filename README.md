@@ -355,7 +355,8 @@ The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folde
 | When | Copilot credits are out, or you want a second, independent review | Only when you ask. Where Copilot reviews every push and credits remain, Copilot's review is the stronger default; the agent suggests the loop when credits are out |
 | Your findings | Posted: one review per round, after your go-ahead | Never posted; you fix them |
 | Design review (repos you maintain) | Posted as a section plus findings; the agent iterates with the author, and you decide disputes | You apply the rulings; one that changes public API, released behavior or another maintainer's earlier decision asks you first |
-| A round starts on | The author's push | Your push |
+| A round starts on | The author's push | Your push, except the final one |
+| Only small (Low) suggestions left | The author implements them; no further review needed | You implement them and run one more round before the push; no round after it |
 | Done | An APPROVE review, only with your authorization for that PR | Clean; then mark the PR ready and post one approval comment |
 
 **Asking for the loop is your go-ahead** for its pushes to that PR, its title and description updates, its replies and resolves on Copilot threads, `gh pr ready` and the final comment.
@@ -363,13 +364,14 @@ The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folde
 Each loop round:
 1. Review the pushed head without posting, design review included: the full diff first, then only the new commits. Each round runs the whole review, so the loop inherits every review rule.
 2. Fix every real finding, small Low ones included, and apply the design rulings. Only exotic findings may stay, with the reason recorded.
-3. If a ruleset or your own Copilot settings review every push and a review actually runs, handle it too: every unresolved thread, review-body note and conversation comment. After the push, reply in each thread and resolve it. Never wait for one: none arrives once the credits that pay for it are used up and no additional usage budget is left (`EXPECT_COPILOT=no` in the Loop wait block of `references/commands.md`; code reviews are blocked when the user reaches their budget, [docs][gh-cr], [billing][gh-billing]).
-4. Before pushing: update from the base branch by merging it in (never rebase or force-push), then build, run the tests (tr-TR too), prove new tests fail without the fix, and have the judgment model review the fixes. Re-check the PR title and description against the full diff.
-5. Push once, with everything, and update the PR title and description in the same step. Repeat.
+3. If a ruleset or your own Copilot settings review every push and a review actually runs, handle it too: every unresolved thread, review-body note and conversation comment. After the push, reply in each thread and resolve it. Fix its Low issues too, and keep going until its review of the head has no issues. Don't wait for one when none can come: none arrives once the credits that pay for it are used up and no additional usage budget is left (`EXPECT_COPILOT=no` in the Loop wait block of `references/commands.md`; code reviews are blocked when the user reaches their budget, [docs][gh-cr], [billing][gh-billing]).
+4. Before pushing: update from the base branch by merging it in (never rebase or force-push), then build, run the tests (tr-TR too), prove new tests fail without the fix, and have the judgment model review the fixes. If the round found only small (Low) suggestions, run one more round on the fixes, and check any new fixes the same way. Re-check the PR title and description against the full diff.
+5. Push once, with everything, and update the PR title and description in the same step.
+6. Repeat, unless that extra round found nothing or only small things. Then the push was the final one of this skill. Copilot's own reviews, when they run, go on until one has no issues.
 
 Billing: where Copilot reviews every push (a ruleset, or your own "Review new pushes" setting), each loop push also starts a Copilot review. When a repository requests it automatically, the AI credits are attributed to the PR author. If an admin hasn't saved a billing choice, reviews tied to members with paid Copilot licenses are billed to the organization that owns the repository ([docs][gh-cr]).
 
-**Clean** means your review leaves nothing to change, no design ruling is open, GitHub's Copilot review of that head has nothing real open when one runs (none arrives once those credits are used up with no extra budget, and the loop never waits for one), CI is green, and the PR title and description say what the head changes. The agent then marks a draft PR ready (`gh pr ready`) and posts one PR comment: the review came back clean, what was verified, and that your agent approves merging. It's a comment, not an APPROVE review, because "pull request authors cannot approve their own pull requests" ([GitHub][gh-approve]).
+**Clean** means your last review leaves nothing to change (its Low suggestions are implemented), no design ruling is open, GitHub's Copilot review of that head has no real issue left, Low ones included, when one runs (none arrives once those credits are used up with no extra budget, and the loop doesn't wait for one then), CI is green, and the PR title and description say what the head changes. The agent then marks a draft PR ready (`gh pr ready`) and posts one PR comment: the review came back clean, what was verified, and that your agent approves merging. It's a comment, not an APPROVE review, because "pull request authors cannot approve their own pull requests" ([GitHub][gh-approve]).
 
 Example prompts:
 

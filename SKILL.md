@@ -219,7 +219,7 @@ Post ONE review per round: an overview body plus inline comments, in a single re
 Verdict and event:
 - 🟡 Changes recommended: a blocking item or a blocking design ruling is open. Event COMMENT. Use REQUEST_CHANGES only when the maintainer asks.
 - 🔵 Needs a closer look: nothing blocking is open, but something needs a human; name it.
-- 🟢 Approval recommended: nothing blocking is open; Low or Optional items may remain. Event APPROVE only with the maintainer's authorization for this PR, otherwise COMMENT.
+- 🟢 Approval recommended: nothing blocking is open; Low or Optional items may remain, and they need no further review (section 7a). Event APPROVE only with the maintainer's authorization for this PR, otherwise COMMENT.
 
 ```markdown
 <!-- max-equivalent-review round=<K> head=<full sha> -->
@@ -317,6 +317,8 @@ Commands: `references/commands.md`, "Post, link, reply, resolve". In order:
 
 Watch cheaply. A background shell costs no model tokens while it waits; it exits when a push or a human comment needs a new round. Script: `references/commands.md`, "Watcher". Inside a workflow, a command-runner agent runs it in bounded calls (`timeout 270 bash ... 240`, under the 5-minute prompt cache) in a loop; the 15-minute quiet wait carries over between calls. Strong models never sit in a wait.
 
+When only Low suggestions were left open, a push that implements them needs no further review (section 7a).
+
 When it exits, a fresh judgment-model turn reads `RESUME.md`, the ledger and `WATCH.md`, moves the previous round's files from `$J/evidence/` to `$J/evidence/round-<K-1>/`, refetches section 2's inputs into `$J/evidence/`, and then:
 1. Delta. Tag each reviewed head locally (`git -C $J/clone tag review-r<K> <sha>`): a force push can remove it from the remote. Use `git diff LAST..HEAD`. If the author merged the base branch in, that diff includes base commits: diff the two PR diffs instead (`git diff $(git merge-base origin/<base> LAST) LAST` vs the same for HEAD). After a rebase, use `git range-diff LAST...HEAD`, or review the whole diff again.
 2. Closure check of every open ledger item, against the code:
@@ -345,9 +347,25 @@ APPROVE (event APPROVE, short kind body, 🟢) only when all of these hold:
 - No blocking item or blocking design ruling is open, and every dispute has an evidence-backed reply.
 - Build and unit tests pass at HEAD, tr-TR included, and CI at HEAD is green (or only failures proven unrelated and pre-existing).
 - The maintainer authorized approval for THIS PR. Record their words and the date in `RESUME.md`.
-- If a commit lands after approval, review the delta the same way. Branch protection may dismiss the approval.
+- If a commit lands after approval, review the delta the same way, unless it only implements Low suggestions or merges the base branch (section 7a). Branch protection may dismiss the approval.
 
 Stop the watcher when the PR is merged or closed, or the maintainer says stop. Then do the shutdown steps in section 9.
+
+### 7a. Only Low suggestions left: when to stop
+
+**GitHub Copilot's own reviews: don't stop at Low issues.** When one runs, fix every real issue, Low ones included, push, and wait for its next review. If pushes don't start one, ask the maintainer to request it. Repeat until its review of the head has no issues. Copilot's reviewers are stronger than this skill's, so use them whenever they run. A wrong or exotic finding (section 5) gets a reply with the reason, is resolved, and needs no push.
+
+**This skill's own reviews and loop: stop as follows.** A review is clean when it reports no High, Medium or design finding, and none from an earlier review is still open. Decide that by the verified severity (section 5), not by the reviewer's badge or verdict color. If you rate a reviewer's High or Medium as Low, tell the maintainer which one and why before the merge. A clean review can still have Low suggestions. Implement them and push; the PR can then merge without another review.
+1. Implement the suggestions that are right. Answer the others with the reason.
+2. Check the fixes like any change: merge the base branch, build, run the tests (tr-TR too), and get a judgment-model check of the fix diff. That check is not a review round.
+3. In the loop, run one more round on the fixes. It is required: it may catch one more thing. Commit the fixes in `$J/clone` and review the delta up to that local commit, before the push. Don't run "Gather inputs" again for it: that fetches the pushed head. If the round finds nothing, go on with step 4. If it finds only Low suggestions again, implement them, repeat step 2, then go on with step 4. If it finds a High, a Medium or a design change, go on with normal rounds.
+4. Push once, reply in each thread with the commit, and resolve it.
+5. After that push, start no new round of this skill. If GitHub Copilot reviews the push, continue with its issues as described above. Pushes that only fix its Low issues need no new round here: its next review covers them.
+6. When CI is green at the head and Copilot's review, if one runs, has no issues, tell the maintainer that the PR is ready to merge. The maintainer merges, with admin rights where branch protection asks for a new approval. Never merge it or bypass a rule yourself.
+
+On someone else's PR, the author implements them. Say in the review that they need no further review. After the author's push, check the delta. The review stands if the fixes are correct, nothing else changed except base-branch commits, and CI is green. Reply, resolve your threads, and approve again if the push dismissed an authorized approval.
+
+A normal round is still needed after fixing a High, Medium or design finding, or when the push does more than the suggestions: it changes public API or released behavior, or adds other work.
 
 ## 8. CoPilot Max Review Loop (your own PRs)
 
@@ -365,34 +383,35 @@ How it differs from sections 6-7:
 |---|---|---|
 | Your findings | Posted: one review per round, inline comments, replies, resolves | Never posted: they stay in the ledger and `REPORT.md` |
 | Who fixes | The author | You do, on your branch |
-| A round starts on | The author's push (watcher) | Your own push |
+| A round starts on | The author's push (watcher) | Your own push, except the one that implements the last Low suggestions (section 7a) |
 | GitHub's Copilot review | Never requested | Handled too, where a ruleset or the author's settings review every push |
 | Design rulings (section 3a) | Posted; the author answers, and the maintainer decides disputes | You apply them; some ask the maintainer first (step 2) |
 | Done | APPROVE review with the maintainer's authorization | Clean (below), then ready for review + one PR comment |
 
 Each round:
-1. After a push, run sections 2-5, design review included, on the pushed head: the full diff in round 1, the delta after that (section 7, step 1). Stop at `REPORT.md`. Skip 6c: no review, no inline comments, no replies to your own findings.
+1. After a push, except the final one (step 6), run sections 2-5, design review included, on the pushed head: the full diff in round 1, the delta after that (section 7, step 1). Stop at `REPORT.md`. Skip 6c: no review, no inline comments, no replies to your own findings.
 2. Fix every real finding (kept by the verify stage, section 3), small safe Low ones included. Make the fixes in `$J/clone` on the PR's head branch (`cd $J/clone && gh pr checkout $N`). Push to the head repository and branch from `pr.json` (`headRepositoryOwner`, `headRepository`, `headRefName`), never to the base repo's default branch. Only exotic ones (section 5, "Never blocks") may stay; mark each `withdrawn` in the ledger with the reason.
    - Apply every "change" and "small change" design ruling. Ask the maintainer first (plain words, the options, a recommendation) when one changes public API shape or naming, changes released behavior, or reverses another maintainer's earlier decision.
-3. Handle the GitHub Copilot review the push triggered, only when one actually runs (none arrives once the credits that pay for it are used up with no additional usage budget left; never wait for one). Miss none: every unresolved review thread (GraphQL `reviewThreads`, paginated, outdated ones included), every Copilot review body's notes and its list of earlier open issues, and Copilot's PR conversation comments. Fix the real ones. After the push, reply in each thread (with your opener) with the fixing commit or the reason it needs no change, then resolve it.
+3. Handle the GitHub Copilot review the push triggered, only when one actually runs (none arrives once the credits that pay for it are used up with no additional usage budget left; don't wait for one then). Miss none: every unresolved review thread (GraphQL `reviewThreads`, paginated, outdated ones included), every Copilot review body's notes and its list of earlier open issues, and Copilot's PR conversation comments. Fix the real ones. After the push, reply in each thread (with your opener) with the fixing commit or the reason it needs no change, then resolve it.
 4. Before the next push:
+   - If the round found only Low suggestions, run one more round on the local commits that implement them. This round is required (section 7a, step 3).
    - Update from the base branch right before every push: fetch it and merge it in (never rebase or force-push a shared PR branch), resolve conflicts, then build and test the merged tree like any other change.
    - Build, run unit tests also under tr-TR, and prove new tests fail without the fix ("Exceed Copilot", section 3).
    - Have the judgment model review the fixes from the raw diff and logs. The checklist model applies its findings; the judgment model checks them again.
    - Re-check the PR title and description against the full diff, and rewrite them, in the repo's title style, where they no longer say what the PR changes. Do it on every push without asking: the loop request covers it, and a title edit is not a push (it starts no Copilot review).
 5. Push once, with everything, and update the PR title and description in the same step. Record the new head in `RESUME.md` and the ledger.
-6. Repeat on the delta with section 7's convergence rules (step 5). Don't wait out CI: start the next review when the push lands, and let the command runner watch CI and, when one runs, Copilot's review (`references/commands.md`, "Loop wait"; `EXPECT_COPILOT=no` when those credits are used up with no additional budget, or nothing reviews pushes). Their fixes join the same next push.
+6. If that extra round found nothing, or only Low suggestions, the push was the final one of this skill: start no new round, only wait for CI and for Copilot's review, when one runs (section 7a). If that review has only Low issues, fix them, do step 4 without the extra round, push, and wait again. After a High, Medium or design finding, go back to normal rounds. Otherwise repeat on the delta with section 7's convergence rules (step 5). Don't wait out CI: start the next review when the push lands, and let the command runner watch CI and, when one runs, Copilot's review (`references/commands.md`, "Loop wait"; `EXPECT_COPILOT=no` when those credits are used up with no additional budget, or nothing reviews pushes). Their fixes join the same next push.
 
 Clean means all of:
-- Your review of the head leaves nothing to change (no open ledger item besides recorded exotic ones).
-- GitHub's Copilot review of that head has nothing real open, when one runs (none arrives once the credits that pay for it are used up with no additional usage budget left; never wait for one).
+- Your last review leaves nothing to change: no ledger item is open besides recorded exotic ones. It covers the head, or a commit whose only later changes are its implemented Low suggestions, fixes of GitHub Copilot's Low issues, and base-branch merges (section 7a). After a round with only Low suggestions, the last review is the extra round (step 4).
+- GitHub's Copilot review of that head has no real issue left, Low ones included, when one runs (none arrives once the credits that pay for it are used up with no additional usage budget left; don't wait for one then).
 - No blocking design ruling is open (section 3a).
 - PR CI is green at the head.
 - The PR title and description say what the head changes.
 
 Then:
 - Mark the PR ready for review if it is a draft: `gh pr ready $N -R $OWNER/$REPO`.
-- Post one PR conversation comment that starts with your opener for no single addressee (for example "This is <your name>'s Claude."). It says the Copilot Max review of `<short sha>` came back clean, lists what was verified (build, tests incl. tr-TR, the green CI run link), and says the PR has your agent's approval to merge (for example "<your name>'s Claude approves merging"). A comment, not an APPROVE review: "Pull request authors cannot approve their own pull requests" (GitHub docs).
+- Post one PR conversation comment that starts with your opener for no single addressee (for example "This is <your name>'s Claude."). It says the Copilot Max review of `<short sha>` came back clean, lists what was verified (build, tests incl. tr-TR, the green CI run link), and says the PR has your agent's approval to merge (for example "<your name>'s Claude approves merging"). If Low suggestions were implemented after that review, the comment also names the commit that has them, and says that it was tested and checked but not reviewed again. A comment, not an APPROVE review: "Pull request authors cannot approve their own pull requests" (GitHub docs).
 - On a contributor's branch, the comment is addressed to the author: it starts with `<OPENER>` (not the no-addressee form) and also says which design changes you made and why. Give the "authors cannot approve" reason only on your own PR. If the author objects, iterate as in section 7, step 3; the maintainer has the final say.
 - Record the comment URL in `RESUME.md`, then do the shutdown steps in section 9.
 
