@@ -46,7 +46,7 @@ The skill was built and used in Claude Code. The other agent setups below follow
    }
    ```
 
-   - This removes most prompts. Approve the rest (`mkdir`, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". The Python line check in the "Post, link, reply, resolve" block of [`references/commands.md`](references/commands.md) asks each time: Claude Code doesn't offer to save a rule for it. These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
+   - This removes most prompts. Approve the rest (`mkdir`, the usage check, the watcher, and the `git -C <clone>` commands) with "Yes, and don't ask again". The Python line check in the "Post, link, reply, resolve" block of [`references/commands.md`](references/commands.md) asks each time: Claude Code doesn't offer to save a rule for it. These rules match the command text Claude writes; they aren't a security boundary ([docs][cc-perms]). Ask rules beat allow rules.
    - There is no `git -C * ...` allow rule on purpose: Claude Code warns about a `*` before the subcommand, because it also approves options such as `-c` and `--exec-path`, which can run any program ([docs][cc-errors]).
    - `~/.claude/settings.json` applies to every project. To limit the rules to reviews, put them in `<REVIEW_ROOT>/.claude/settings.local.json` and start Claude Code in `$REVIEW_ROOT`.
    - On Pro, turn on Dynamic workflows in `/config` first (the default guideline there is `small`).
@@ -132,6 +132,7 @@ Don't put this block in a project file: project files are shared with the whole 
 | Maintainer | Whose go-ahead every post, push and approval needs, and who has the final say on design | You |
 | `<your checkout>` | Your working copy. The review never builds in it or writes to it | `~/src/my-repo` |
 | `<fork>` (optional) | A public fork for CI runs on branches with no PR | `sam/my-repo` |
+| `<USAGE_STOP>` (optional) | The percentage of the 5-hour usage window at which a review pauses, a whole number | `85` (the default) |
 | Repo rules | Your repo's instruction files and maintainer decisions | Keep them in the repo's `AGENTS.md`, `CLAUDE.md` or `.github/instructions`, or under `## copilot-max-review` in your personal file. Don't edit SKILL.md: `git pull` would conflict |
 
 ```markdown
@@ -141,6 +142,7 @@ Don't put this block in a project file: project files are shared with the whole 
 - Maintainer: me. Never post, push or approve without my go-ahead for that PR.
 - Your checkout: ~/src/my-repo (never build in it or write to it)
 - Fork for CI: sam/my-repo
+- USAGE_STOP: 85
 - Roles (only if you created the role agents in your agent's section below): judgment = max-review-judge, checklist = max-review-checklist, command runner = max-review-runner (spawn these by name).
 ```
 
@@ -253,7 +255,7 @@ No parallel subagents? The skill still works: run each stage one after another, 
 - **Antigravity:** Gemini CLI's docs say: "Unpaid tier and Google One users: Gemini CLI was replaced by Antigravity CLI on June 18th, 2026" ([docs][gemini-skills]).
   - It reads `.agents/skills/` and `~/.gemini/config/skills/` ([docs][antigravity]). The Antigravity CLI also reads `~/.gemini/skills/`.
   - Only a skill's name, path and description count toward its shared 20,000-token customization budget. A preloaded SKILL.md body is cut at 24,000 bytes, keeping the top.
-  - This SKILL.md is about 48 KB, so let Antigravity activate it on demand. One read returns up to 800 lines or 46,080 bytes, so the last 3 KB (the end of section 9's GitHub actions list, the rest of section 9, and section 10) need a second read.
+  - This SKILL.md is about 58 KB, so let Antigravity activate it on demand. One read returns up to 800 lines or 46,080 bytes, so the last 13 KB (from the middle of section 7a to the end) need a second read.
   - Its subagent and model settings were not confirmed.
 
 ### Cursor (now Grok Build)
@@ -261,7 +263,7 @@ No parallel subagents? The skill still works: run each stage one after another, 
 - **Status:** Cursor's skills and subagents docs redirect to Grok Build's (checked 2026-12-05). Cursor's forum says "Cursor becomes the Grok Build desktop app" ([forum][cursor-forum]).
 - **Install:** `~/.cursor/skills/` or `~/.agents/skills/`; it also loads Claude and Codex skill folders. Run it by typing `/` in Agent chat. A skill picked that way "attaches to one message"; to keep it for a whole session, such as a multi-round review, use it as a Custom Mode ([docs][grok-skills]).
 - **Parallel:** the agent sends several Task calls in one message. "A subagent launched by another subagent can't launch further ones", so start every finder, designer and check from the main agent or one of its direct subagents ([docs][grok-sub]).
-- **Role models:** subagent files in `.cursor/agents/` or `~/.cursor/agents/`. Effort goes in brackets after the model ID, as in the docs' example `claude-opus-5[effort=high]`. Set `readonly: true` on finders, designers and checks ([docs][grok-sub]).
+- **Role models:** subagent files in `.cursor/agents/` or `~/.cursor/agents/`. Effort goes in brackets after the model ID, as in the docs' example `claude-opus-5[effort=high]`. Set `readonly: true` on finders, designers and checks ([docs][grok-sub]); the launching session then saves their result files (SKILL.md section 3b).
 - **Models:** GPT-6.1 Sol, GPT-6 Astra, GPT-6.2 Sol, GPT-6 Luna, Claude Opus 5.5 and Gemini 4 Carbon are listed. Third-party models need Premium or above and bill at API list price from prepaid credit ([docs][grok-models]).
 
 ### OpenCode, with cloud or local models
@@ -345,7 +347,7 @@ The skill has three roles (SKILL.md section 0):
 8. **Post, after your go-ahead.** One review per round. The overview titles then link to their threads.
 9. **Re-review.** A background shell, which costs no tokens, wakes on the next push or human comment. The next round reviews only the new commits and checks every earlier thread against the code. When the author disputes a design ruling, a fresh judge weighs the answer; if they still disagree, you decide. If your agent can't wake on a background command, start each round with the Continue prompt below.
 
-The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folder), so a crash or usage-limit stop loses little. On a Claude subscription it also checks your usage before each batch of agents and pauses before the limit ([Usage limits](#costs-and-limits)). Real Copilot output that the format mirrors is in [references/examples](references/examples).
+The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folder), so a crash or usage-limit stop loses little. In Claude Code on a subscription, it also checks your usage before each batch of agents and pauses before the limit ([Usage limits](#costs-and-limits)). Real Copilot output that the format mirrors is in [references/examples](references/examples).
 
 ## Review a PR, or run the CoPilot Max Review Loop
 
@@ -404,19 +406,19 @@ Posting needs `gh` signed in with the "Pull requests" repository permission at w
 - **Keep waiting on the cheapest model.** Per million input / output tokens: Fable 5.2 $8 / $40, Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 from $0.10 / $0.50 ([docs][claude-models]).
 - **Ultracode costs more.** With it on, "each request uses more tokens and takes longer", and a subscription reaches its session or weekly limit sooner ([docs][cc-wf]). Turn it off after the review.
 - **Start small.** Try a small PR first. `/workflows` shows each agent's token use as it runs, and you can stop the run there ([docs][cc-wf]).
-- **Usage limits:** in Claude Code on a subscription, the agent checks your usage before each batch of at most 10 agents (the check itself makes no model call). At 85% of the 5-hour window (`<USAGE_STOP>`), at 95% of the weekly limit, or when the next agent wouldn't fit, it launches nothing new, lets the running agents finish, writes down what is left in `RESUME.md`, and stops. Then you choose:
+- **Usage limits:** in Claude Code on a subscription, the agent checks your usage before each batch of at most 10 agents (the check itself makes no model call). At 85% of the 5-hour window (`<USAGE_STOP>`), or 95% of a weekly limit (all models, or a model the review uses), it launches nothing new, lets the running agents finish, writes what is left to `RESUME.md`, and stops. A plan with no 5-hour limit has only the weekly stop. In the loop, unfinished fixes are committed locally, not pushed. Then you choose:
   - wait for the reset and say "continue";
   - switch to another account (`/login` in the terminal, "Switch account" in the VS Code extension's `/` menu) and say "continue";
   - start a new session on this computer, on any account, with the Resume prompt above.
 
-  Finished agents don't run again. The check is an estimate: the first batch has no measured cost yet, and other work on the same account counts too. If the limit hits anyway, continue the same way: only the agents that hadn't saved a result run again. One batch runs at a time, so a review can take longer than before. Other agents, and Claude Code with an API key, have no usage check here; they only get the small batches and saved results.
+  Finished agents don't run again. The check is an estimate: each round's first batch has no measured cost, and other work on the account counts too. If the limit hits anyway, continue the same way; only agents with no saved result run again. In that case, close the old session before you start a new one: left open, it goes on by itself after the reset. One batch runs at a time, so a large review takes longer. Other agents, and Claude Code with an API key, have no usage check, only the small batches and the saved results.
 - **Claude Code's own pause:** a workflow pauses at a claude.ai usage limit and continues after the reset only when all of these hold ([docs][cc-wf]):
   - an interactive terminal (v2.1.271+) or a local Code tab session (v2.1.319+);
   - a subscription without usage-based billing, with `autoContinueAtUsageLimit` on;
   - a reset within 24 hours, and the run hasn't already paused twice (a third limit fails the agent).
 
   Otherwise the affected agents fail, as with a weekly limit that resets later.
-- **Skill size:** SKILL.md is about 488 lines (56 KB), over the spec's 5,000-token recommendation ([spec]). After auto-compaction, Claude Code keeps only the first 5,000 tokens of each skill ([docs][cc-skills]), so the hard rules come first.
+- **Skill size:** SKILL.md is about 491 lines (58 KB), over the spec's 5,000-token recommendation ([spec]). After auto-compaction, Claude Code keeps only the first 5,000 tokens of each skill ([docs][cc-skills]), so the hard rules come first.
 
 ## What's in this repo
 
@@ -424,7 +426,7 @@ Posting needs `gh` signed in with the "Pull requests" repository permission at w
 |---|---|
 | [`SKILL.md`](SKILL.md) | The skill: rules, stages, design review, dimensions, severity rubric, output format, re-review and the loop |
 | [`references/copilot-max-facts.md`](references/copilot-max-facts.md) | What Copilot Max does, with sources |
-| [`references/commands.md`](references/commands.md) | Shell commands: gather inputs, post and reply, the watcher |
+| [`references/commands.md`](references/commands.md) | Shell commands: gather inputs, post and reply, the usage check, the watcher |
 | [`references/claude-code-workflow.md`](references/claude-code-workflow.md) | Reference Claude Code dynamic workflow |
 | [`references/01-github-docs.md`](references/01-github-docs.md) to [`04-review-techniques.md`](references/04-review-techniques.md) | Research notes |
 | [`references/05-factcheck.md`](references/05-factcheck.md) | Fact-check log |

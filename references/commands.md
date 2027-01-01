@@ -93,36 +93,46 @@ gh api graphql -f id=$TID -f query='mutation($id:ID!){resolveReviewThread(input:
 
 ## Usage check (SKILL.md section 3b)
 
-Prints one line before a batch of agents: `CONTINUE` (exit 0), `PAUSE` (exit 10) or `UNKNOWN` (exit 20), with the usage, the reset time and how many agents fit. Claude Code only: it runs `claude -p "/usage"`, which makes no model call (observed with v2.1.358 on a subscription: 0 turns, cost 0, about 3 seconds). The docs list `/usage` but don't say that it works with `-p`, so any other output counts as `UNKNOWN`. In Claude Code's Bash tool, `CLAUDE_CODE_EXECPATH` names the running program, so this also works in the VS Code extension, which adds no `claude` command.
+Prints one line before a batch of agents: `CONTINUE` (exit 0), `PAUSE` (exit 10) or `UNKNOWN` (exit 20), with the usage, the reset time and how many agents fit. Claude Code only: the script answers `UNKNOWN` unless `CLAUDE_CODE_CHILD_SESSION` is set, as Claude Code v2.1.172 or later sets it in its Bash tool (https://code.claude.com/docs/en/env-vars). It runs `claude -p "/usage"`, which makes no model call (observed with v2.1.358 on a subscription: 0 turns, cost 0, about 3 seconds). The Agent SDK docs describe sending `/usage` as a prompt (https://code.claude.com/docs/en/agent-sdk/typescript), but not the 0 turns, the cost or the text format, so output without usage lines counts as `UNKNOWN`. A missing 5-hour line is normal: verified Ultra accounts have no 5-hour limit, and then only the weekly limits count. In Claude Code's Bash tool, `CLAUDE_CODE_EXECPATH` names the running program (observed, not documented), so this also works in the VS Code extension, which adds no `claude` command.
 
-Each call adds a row to the log: time, label, agents allowed, 5-hour %, weekly %, reset. From two rows in the same window the script learns what an agent cost (the highest batch average so far), and it allows only as many agents as fit under 95%. That works only with one batch at a time. Anything else that uses the account counts too, and the percentages are whole numbers, so this is an estimate; the stop percentage (85 by default) is the safety margin.
+Each call adds a row to the log: time, label, agents allowed, 5-hour %, weekly %, reset. Keep one log per round, so that work between rounds isn't charged to the last agent. From two rows in the same window the script learns what an agent cost (the highest batch average in the latest window that has one). That only sizes the batch: as many agents as fit under the stop percentage, and at least one. It pauses only on measured usage: the stop percentage, or 95% of a weekly limit (all models, or a model the agents use). That works only with one batch at a time. Anything else that uses the account counts too, and the percentages are whole numbers, so this is an estimate; the stop percentage (85 by default) is the safety margin. The numbers can also be old: when a usage request fails, `/usage` can show bars saved within the past 60 minutes (https://code.claude.com/docs/en/costs), and the script can't tell.
 
 ```bash
 cat > $J/notes/usage.sh <<'EOF'
 case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac
-LABEL=$1 AGENTS=$2 LOG=$3 STOP=${4:-85}
+# Another agent has its own limits, even where claude is installed
+[ -n "$CLAUDE_CODE_CHILD_SESSION" ] || { echo "UNKNOWN: not started by Claude Code"; exit 20; }
+LABEL=$1 AGENTS=$2 LOG=$3 STOP=${4:-85} MODELS=${5:-Opus|Sonnet|Haiku}; STOP=${STOP%\%}
 # MSYS_NO_PATHCONV: without it, Git Bash turns /usage into a file path, and that reaches the model as a prompt
 TEXT=$(MSYS_NO_PATHCONV=1 "${CLAUDE_CODE_EXECPATH:-claude}" -p "/usage" --output-format json --no-session-persistence </dev/null 2>/dev/null | jq -r 'select(.num_turns==0)|.result' 2>/dev/null)
 SESSION=$(sed -n 's/^Current session: \([0-9]*\).*% used.*/\1/p' <<< "$TEXT"); RESET=$(sed -n 's/^Current session: .*resets \(.*\)$/\1/p' <<< "$TEXT")
 WEEK=$(sed -n 's/^Current week (all models): \([0-9]*\).*% used.*/\1/p' <<< "$TEXT"); WEEK_RESET=$(sed -n 's/^Current week (all models): .*resets \(.*\)$/\1/p' <<< "$TEXT")
-[ -n "$SESSION" ] || { echo "UNKNOWN: no usage from claude -p /usage"; exit 20; }
-touch "$LOG"
-FIT=$(awk -F'\t' -v want="$AGENTS" -v now="$SESSION" -v window="${RESET:-none}" '
-  function learn(u, r) { if (r==reset && agents>0 && u>used && (u-used)/agents>cost) cost=(u-used)/agents }
+MODEL_FULL=$(grep -E "^Current week \(($MODELS)[^)]*\): (9[5-9]|100)[.,0-9]*% used" <<< "$TEXT" | head -n 1)
+# A round's first check can run before anything has made the round folder
+mkdir -p "$(dirname "$LOG")"; touch "$LOG"
+# A verified Ultra account has no 5-hour limit, so no session line
+if [ -z "$SESSION$WEEK" ]; then   # the row keeps the next check from charging this batch to the one before it
+  printf '%s\t%s\t0\t0\t0\tunknown\n' "$(date -u +%FT%TZ)" "$LABEL" >> "$LOG"; echo "UNKNOWN: no usage from claude -p /usage"; exit 20
+fi
+FIT=$(awk -F'\t' -v want="$AGENTS" -v stop="$STOP" -v now="${SESSION:-0}" -v window="${RESET:-none}" '
+  function learn(u, r,  c) { if (r!=reset || agents<1 || u<=used) return; c=(u-used)/agents; if (r!=learned || c>cost) cost=c; learned=r }
   { learn($4, $6); agents=$3; used=$4; reset=$6 }
-  END { learn(now, window); fit = cost>0 ? int((95-now)/cost) : want; if (fit<0) fit=0; print (fit<want ? fit : want) }' "$LOG")
-USED="5-hour $SESSION% (resets ${RESET:-unknown}), week ${WEEK:-?}%"
+  END { learn(now, window); fit = cost>0 ? int((stop-now)/cost) : want; if (fit<1) fit=1; print (fit<want ? fit : want) }' "$LOG")
+USED="5-hour ${SESSION:-none}${SESSION:+% (resets ${RESET:-unknown})}, week ${WEEK:-?}% (resets ${WEEK_RESET:-unknown})${MODEL_FULL:+, $MODEL_FULL}"
 RESULT="CONTINUE: max-agents=$FIT, $USED" CODE=0
-if [ "$SESSION" -ge "$STOP" ] || [ "$FIT" -lt 1 ]; then RESULT="PAUSE: $USED" CODE=10; fi
-if [ "${WEEK:-0}" -ge 95 ]; then RESULT="PAUSE: $USED (resets ${WEEK_RESET:-unknown})" CODE=10; fi
-[ $CODE = 0 ] || FIT=0
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$LABEL" "$FIT" "$SESSION" "${WEEK:-0}" "${RESET:-none}" >> "$LOG"
+if [ "${SESSION:-0}" -ge "$STOP" ] || [ "${WEEK:-0}" -ge 95 ] || [ -n "$MODEL_FULL" ]; then RESULT="PAUSE: $USED" CODE=10 FIT=0; fi
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$LABEL" "$FIT" "${SESSION:-0}" "${WEEK:-0}" "${RESET:-none}" >> "$LOG"
 echo "$RESULT"; exit $CODE
 EOF
-# bash $J/notes/usage.sh <batch label> <agents about to start, 1 or more> $J/notes/usage.log [stop percentage]
+# bash $J/notes/usage.sh <batch label> <agents about to start, 1 or more> $J/review/round-<K>/usage.log [<USAGE_STOP>, or 85] ['<model families the agents run on>', default 'Opus|Sonnet|Haiku': add Fable when they run on it]
 
-# on resume: the agents that are done (a result file that parses)
-find $J/review/round-<K>/results -name '*.json' -exec sh -c 'jq -es "length==1" "$1" >/dev/null 2>&1' _ {} \; -print
+# on resume: the finished agents, as the workflow's args. Verdicts are numbered by merged finding and designs by decision id, so they don't count without that file.
+for f in "$J"/review/round-<K>/results/*.json; do
+  jq -cs --arg name "$(basename "$f" .json)" 'select(length==1 and .[0]!=null) | .[0] | {name: $name}
+    + if $name=="design-extract" then {decisions: (.decisions|arrays|map(.id))} elif $name=="merge" then {findings: (.findings|arrays|length)} else {} end' "$f" 2>/dev/null
+done | jq -cs '(map(del(.name)) | add // {}) as $lists | {done: (map(.name)
+    | if $lists.findings then . else map(select(test("^(refute|realism|reproduce)-|^report$")|not)) end
+    | if $lists.decisions then . else map(select(startswith("design-")|not)) end)} + $lists'
 ```
 
 ## Watcher (SKILL.md section 7)
