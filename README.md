@@ -345,7 +345,7 @@ The skill has three roles (SKILL.md section 0):
 8. **Post, after your go-ahead.** One review per round. The overview titles then link to their threads.
 9. **Re-review.** A background shell, which costs no tokens, wakes on the next push or human comment. The next round reviews only the new commits and checks every earlier thread against the code. When the author disputes a design ruling, a fresh judge weighs the answer; if they still disagree, you decide. If your agent can't wake on a background command, start each round with the Continue prompt below.
 
-The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folder), so a crash or usage-limit stop loses little. Real Copilot output that the format mirrors is in [references/examples](references/examples).
+The agent saves as it goes (a `RESUME.md` and a findings ledger in the job folder), so a crash or usage-limit stop loses little. On a Claude subscription it also checks your usage before each batch of agents and pauses before the limit ([Usage limits](#costs-and-limits)). Real Copilot output that the format mirrors is in [references/examples](references/examples).
 
 ## Review a PR, or run the CoPilot Max Review Loop
 
@@ -379,6 +379,7 @@ Example prompts:
 Do a Copilot Max review of <owner>/<repo>#123. Show me the drafts before posting.
 Run the CoPilot Max Review Loop on <owner>/<repo>#456.
 Continue the Copilot Max review of <owner>/<repo>#123: read $REVIEW_ROOT/pr-123-review/RESUME.md and run the next round.
+Resume the paused Copilot Max review of <owner>/<repo>#123: read $REVIEW_ROOT/pr-123-review/RESUME.md and continue where it stopped.
 Stop the Copilot Max review of <owner>/<repo>#123.
 ```
 
@@ -403,13 +404,19 @@ Posting needs `gh` signed in with the "Pull requests" repository permission at w
 - **Keep waiting on the cheapest model.** Per million input / output tokens: Fable 5.2 $8 / $40, Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 from $0.10 / $0.50 ([docs][claude-models]).
 - **Ultracode costs more.** With it on, "each request uses more tokens and takes longer", and a subscription reaches its session or weekly limit sooner ([docs][cc-wf]). Turn it off after the review.
 - **Start small.** Try a small PR first. `/workflows` shows each agent's token use as it runs, and you can stop the run there ([docs][cc-wf]).
-- **Usage limits:** a workflow pauses at a claude.ai usage limit and continues after the reset only when all of these hold ([docs][cc-wf]):
+- **Usage limits:** in Claude Code on a subscription, the agent checks your usage before each batch of at most 10 agents (the check itself makes no model call). At 85% of the 5-hour window (`<USAGE_STOP>`), at 95% of the weekly limit, or when the next agent wouldn't fit, it launches nothing new, lets the running agents finish, writes down what is left in `RESUME.md`, and stops. Then you choose:
+  - wait for the reset and say "continue";
+  - switch to another account (`/login` in the terminal, "Switch account" in the VS Code extension's `/` menu) and say "continue";
+  - start a new session on this computer, on any account, with the Resume prompt above.
+
+  Finished agents don't run again. The check is an estimate: the first batch has no measured cost yet, and other work on the same account counts too. If the limit hits anyway, continue the same way: only the agents that hadn't saved a result run again. One batch runs at a time, so a review can take longer than before. Other agents, and Claude Code with an API key, have no usage check here; they only get the small batches and saved results.
+- **Claude Code's own pause:** a workflow pauses at a claude.ai usage limit and continues after the reset only when all of these hold ([docs][cc-wf]):
   - an interactive terminal (v2.1.271+) or a local Code tab session (v2.1.319+);
   - a subscription without usage-based billing, with `autoContinueAtUsageLimit` on;
   - a reset within 24 hours, and the run hasn't already paused twice (a third limit fails the agent).
 
   Otherwise the affected agents fail, as with a weekly limit that resets later.
-- **Skill size:** SKILL.md is about 440 lines (48 KB), over the spec's 5,000-token recommendation ([spec]). After auto-compaction, Claude Code keeps only the first 5,000 tokens of each skill ([docs][cc-skills]), so the hard rules come first.
+- **Skill size:** SKILL.md is about 488 lines (56 KB), over the spec's 5,000-token recommendation ([spec]). After auto-compaction, Claude Code keeps only the first 5,000 tokens of each skill ([docs][cc-skills]), so the hard rules come first.
 
 ## What's in this repo
 

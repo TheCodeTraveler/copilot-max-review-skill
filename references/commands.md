@@ -1,11 +1,11 @@
 # Commands for the copilot-max-review skill
 
-The shell blocks SKILL.md points to. They need `gh`, `git`, `jq` (1.7 or later on Windows, for `-b`) and Python 3 ("Post, link, reply, resolve" runs the first of `python3`, `python` and `py` that works). "Gather inputs" and "Post, link, reply, resolve" run in the agent's own shell (zsh in Claude Code on macOS, usually bash on Linux, Git Bash on Windows), so they must work in both bash 3.2+ and zsh. After an edit, run them once in each shell: `bash -n` and `zsh -n` miss that zsh doesn't split an unquoted variable into words. The "Watcher" and "Loop wait" scripts run in bash 3.2 or later, so the macOS system bash works. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
+The shell blocks SKILL.md points to. They need `gh`, `git`, `jq` (1.7 or later on Windows, for `-b`) and Python 3 ("Post, link, reply, resolve" runs the first of `python3`, `python` and `py` that works). "Gather inputs" and "Post, link, reply, resolve" run in the agent's own shell (zsh in Claude Code on macOS, usually bash on Linux, Git Bash on Windows), so they must work in both bash 3.2+ and zsh. After an edit, run them once in each shell: `bash -n` and `zsh -n` miss that zsh doesn't split an unquoted variable into words. The "Usage check", "Watcher" and "Loop wait" scripts run in bash 3.2 or later, so the macOS system bash works. The command runner fills every `<placeholder>` below from your copilot-max-review config and the prompt, using absolute paths (never `~`), and saves every output under `$J`. Agent shells don't keep variables between calls: source `$J/env.sh` at the start of every block.
 
 On Windows:
 - Run every block in Git Bash: Claude Code's Bash tool (never its PowerShell tool), or `"C:/Program Files/Git/bin/bash.exe"`. Never use PowerShell's `bash`: that is WSL, with its own `gh` sign-in and its own paths.
 - Give `REVIEW_ROOT` as a drive path with forward slashes (`C:/Users/<you>/reviews`). Git Bash and the Windows programs (`gh`, `jq`, Python, `git`) all read it as it is, with no path conversion. It must not contain a space: bash splits the unquoted paths, so "Gather inputs" rejects one. With a profile folder such as `C:/Users/John Smith`, use another root, such as `C:/reviews`.
-- Windows `jq` writes CRLF line ends, which break `$(...)` and `for` loops. "Gather inputs" and both scripts start with a line that makes `jq` add `-b` (LF output) under Git Bash and Cygwin only. `env.sh` carries the same line, so every block that sources it gets it too.
+- Windows `jq` writes CRLF line ends, which break `$(...)` and `for` loops. "Gather inputs" and the three scripts start with a line that makes `jq` add `-b` (LF output) under Git Bash and Cygwin only. `env.sh` carries the same line, so every block that sources it gets it too.
 
 ## Gather inputs (SKILL.md section 2)
 
@@ -89,6 +89,40 @@ gh api -X POST "repos/$OWNER/$REPO/pulls/$N/comments/<comment-id>/replies" -F bo
 # accepts resolutionReason: ADDRESSED | WONT_FIX | INVALID (introspection; untested here).
 TID=$(jq -r --argjson c <comment-id> '.[]|select(any(.comments.nodes[]; .databaseId==$c))|.id' $J/evidence/review-threads.json)
 gh api graphql -f id=$TID -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
+```
+
+## Usage check (SKILL.md section 3b)
+
+Prints one line before a batch of agents: `CONTINUE` (exit 0), `PAUSE` (exit 10) or `UNKNOWN` (exit 20), with the usage, the reset time and how many agents fit. Claude Code only: it runs `claude -p "/usage"`, which makes no model call (observed with v2.1.358 on a subscription: 0 turns, cost 0, about 3 seconds). The docs list `/usage` but don't say that it works with `-p`, so any other output counts as `UNKNOWN`. In Claude Code's Bash tool, `CLAUDE_CODE_EXECPATH` names the running program, so this also works in the VS Code extension, which adds no `claude` command.
+
+Each call adds a row to the log: time, label, agents allowed, 5-hour %, weekly %, reset. From two rows in the same window the script learns what an agent cost (the highest batch average so far), and it allows only as many agents as fit under 95%. That works only with one batch at a time. Anything else that uses the account counts too, and the percentages are whole numbers, so this is an estimate; the stop percentage (85 by default) is the safety margin.
+
+```bash
+cat > $J/notes/usage.sh <<'EOF'
+case $OSTYPE in msys*|cygwin*) jq() { command jq -b "$@"; };; esac
+LABEL=$1 AGENTS=$2 LOG=$3 STOP=${4:-85}
+# MSYS_NO_PATHCONV: without it, Git Bash turns /usage into a file path, and that reaches the model as a prompt
+TEXT=$(MSYS_NO_PATHCONV=1 "${CLAUDE_CODE_EXECPATH:-claude}" -p "/usage" --output-format json --no-session-persistence </dev/null 2>/dev/null | jq -r 'select(.num_turns==0)|.result' 2>/dev/null)
+SESSION=$(sed -n 's/^Current session: \([0-9]*\).*% used.*/\1/p' <<< "$TEXT"); RESET=$(sed -n 's/^Current session: .*resets \(.*\)$/\1/p' <<< "$TEXT")
+WEEK=$(sed -n 's/^Current week (all models): \([0-9]*\).*% used.*/\1/p' <<< "$TEXT"); WEEK_RESET=$(sed -n 's/^Current week (all models): .*resets \(.*\)$/\1/p' <<< "$TEXT")
+[ -n "$SESSION" ] || { echo "UNKNOWN: no usage from claude -p /usage"; exit 20; }
+touch "$LOG"
+FIT=$(awk -F'\t' -v want="$AGENTS" -v now="$SESSION" -v window="${RESET:-none}" '
+  function learn(u, r) { if (r==reset && agents>0 && u>used && (u-used)/agents>cost) cost=(u-used)/agents }
+  { learn($4, $6); agents=$3; used=$4; reset=$6 }
+  END { learn(now, window); fit = cost>0 ? int((95-now)/cost) : want; if (fit<0) fit=0; print (fit<want ? fit : want) }' "$LOG")
+USED="5-hour $SESSION% (resets ${RESET:-unknown}), week ${WEEK:-?}%"
+RESULT="CONTINUE: max-agents=$FIT, $USED" CODE=0
+if [ "$SESSION" -ge "$STOP" ] || [ "$FIT" -lt 1 ]; then RESULT="PAUSE: $USED" CODE=10; fi
+if [ "${WEEK:-0}" -ge 95 ]; then RESULT="PAUSE: $USED (resets ${WEEK_RESET:-unknown})" CODE=10; fi
+[ $CODE = 0 ] || FIT=0
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$LABEL" "$FIT" "$SESSION" "${WEEK:-0}" "${RESET:-none}" >> "$LOG"
+echo "$RESULT"; exit $CODE
+EOF
+# bash $J/notes/usage.sh <batch label> <agents about to start, 1 or more> $J/notes/usage.log [stop percentage]
+
+# on resume: the agents that are done (a result file that parses)
+find $J/review/round-<K>/results -name '*.json' -exec sh -c 'jq -es "length==1" "$1" >/dev/null 2>&1' _ {} \; -print
 ```
 
 ## Watcher (SKILL.md section 7)

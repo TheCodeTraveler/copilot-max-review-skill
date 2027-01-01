@@ -28,6 +28,7 @@ Other review systems and research:
 - Google eng-practices: https://google.github.io/eng-practices/review/reviewer/looking-for.html and https://google.github.io/eng-practices/review/reviewer/comments.html
 - Agent Skills specification (frontmatter fields, size guidance; fetched 2026-12-05): https://agentskills.io/specification
 - Claude Code permission warning for a wildcard before the subcommand (fetched 2026-12-06): https://code.claude.com/docs/en/errors#has-a-wildcard-before-the-rest-of-the-command
+- Claude Code usage: `/usage` and `/login` (https://code.claude.com/docs/en/commands), automatic continuation after a limit (https://code.claude.com/docs/en/interactive-mode), both fetched 2026-12-31. `claude -p "/usage" --output-format json` printing the plan usage with 0 turns and cost 0 is observed (v2.1.358, Windows, 2026-12-31), not documented.
 - Codex config reference (`sandbox_mode`, `sandbox_workspace_write`; fetched 2026-12-06): https://learn.chatgpt.com/codex/config-file/config-reference
 - OpenCode permissions (fetched 2026-12-06): https://opencode.ai/docs/permissions/
 

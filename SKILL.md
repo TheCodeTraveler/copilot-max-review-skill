@@ -6,7 +6,7 @@ license: MIT
 compatibility: Needs git, the GitHub CLI (gh) signed in with write access to pull requests, jq (1.7 or later on Windows), Python 3 and bash (Git Bash on Windows). Works best in an agent that can run subagents in parallel.
 metadata:
     created: "2026-12-04"
-    updated: "2026-12-11"
+    updated: "2026-12-31"
     examples: "Real Copilot reviews from public CommunityToolkit/Maui pull requests"
 ---
 # Copilot Max-equivalent PR review
@@ -24,6 +24,7 @@ Hard rules, even if nothing else fits in context:
 - Realistic scenarios only (section 5). Verify every finding before it goes anywhere.
 - Where you (the gh account running the skill) have maintain or admin permission on the repo, every review and every loop includes a design review (section 3a), and you have the final say on design.
 - Nothing posted contains a local path, email address, hostname or token.
+- On a plan with usage limits, check the usage before every batch of agents, and pause before the limit instead of running into it (section 3b). To continue a stopped review, follow section 3b, "Resume".
 
 Set these once, in your agent's instructions file or in the prompt. If one is unset and can't be inferred, ask before starting:
 
@@ -34,6 +35,7 @@ Set these once, in your agent's instructions file or in the prompt. If one is un
 | the maintainer | The person whose go-ahead every post, push and approval needs, and who has the final say on design | You |
 | `<your checkout>` | Your everyday working copy. The review never builds in it or writes to it | `~/src/<repo>` |
 | `<fork>` | Optional public fork for CI runs on branches with no PR | `<you>/<repo>` |
+| `<USAGE_STOP>` | Optional: the percentage of the 5-hour window at which the review pauses (section 3b) | `85` (the default) |
 | Repo rules | The reviewed repo's instruction files and maintainer decisions | Keep them in the repo's `AGENTS.md`, `CLAUDE.md` or `.github/instructions`, or under `## copilot-max-review` in your personal config. Don't edit SKILL.md: `git pull` would conflict |
 
 Model roles. Map them to your agent's models; the README has a per-agent table.
@@ -135,6 +137,31 @@ Rulings:
   - It closes when applied (by the author, or by you in section 8, step 2), conceded to the author (section 7, step 3), or decided by the maintainer in a way that drops it (decided-by-maintainer).
   - A decision by the maintainer that keeps or changes the ruling leaves it, as decided, open until applied. Don't argue it again.
   - A ruling on public API or architecture ("change" or "small change") is never closed by conceding without the maintainer's OK.
+
+### 3b. Usage limits: pause before the limit, resume anywhere
+
+A plan's 5-hour or weekly limit that hits mid-stage kills every running agent, and their work is lost. So check first, stop between batches, and save every result as a file that any later session, on any account, can use.
+
+**Every result is a file.** Besides its notes, each agent writes its result as JSON to `$J/review/round-<K>/results/<label>.json` when it is done (to a `.tmp` file first, then renamed; in the file name, `-` replaces everything in the label but letters, digits and hyphens). An agent counts as done only when that file exists and parses. Its notes alone don't count.
+
+**Before every batch** of agents (context, find, design, each part of verify, report; at most 10 agents per batch), run the usage check (`references/commands.md`, "Usage check") with the number of agents you are about to launch, and append the batch's labels to `RESUME.md`. The check makes no model call.
+- `CONTINUE`: launch at most `max-agents` agents. Check again when they have finished: one batch at a time, because a check can't see what running agents will still use. This overrides "in parallel" and "alongside" in sections 3 and 3a.
+- `PAUSE`: launch nothing new, and pause (below).
+- `UNKNOWN` (an API key, another agent, a changed output): don't run the check again this round. Carry on in batches of at most 10, so that a limit costs one batch at most.
+
+**Pause:**
+1. Let the running agents finish and save: stopping them wastes what they already used. Fork CI can keep running; it uses no tokens.
+2. Append a `PAUSED` block to `RESUME.md`: time, usage, reset time, round, head SHA, the labels that are done, the labels that are left, the next step, and any open question.
+3. Tell the maintainer in a few lines: how far the review is, what is left, when the window resets, and how to go on: say "continue" here after the reset; or switch to another account and say "continue" here; or start a new session with the README's Resume prompt.
+4. End the turn. Don't schedule a wake-up or continue on your own, unless the maintainer asked for that.
+
+**Resume** (after a pause, or after a limit or crash that left no `PAUSED` block):
+1. Read `RESUME.md` and the ledger. The maintainer's recorded go-aheads still count.
+2. Take over: append `OWNER <session id or a name you choose> <time>` to `RESUME.md`. From then on, read the last `OWNER` line before every batch and every GitHub write. When it isn't yours, another session has the review: stop. This matters because Claude Code can continue a session that hit the limit by itself after the reset.
+3. Run the usage check.
+4. Finish the round at its recorded head SHA. When the PR has a newer head, review it afterwards as a delta (section 7).
+5. Relaunch only the agents without a valid result file, each in a fresh context. Point it to the notes of the one that died, as unchecked leads. Keep every valid result, and never skip a check because the review was interrupted.
+6. Before any post, reply, resolve or push, check on GitHub that the stopped session didn't already do it.
 
 ## 4. Dimensions checklist
 
@@ -434,6 +461,7 @@ Rules for every agent prompt (paste as `RULES`, after filling the placeholders):
 
 ```text
 - Save as you go: append progress notes and evidence to your named file under <J> while you work. Never use /tmp or a scratch folder.
+- When you are done, write your result as JSON to <J>/review/round-<K>/results/<your label>.json: to a .tmp file first, then rename it.
 - Absolute paths only. Never modify, build in, or run git write commands in <your checkout>.
 - On Windows, run shell commands in Git Bash (Claude Code's Bash tool), never in PowerShell.
 - GitHub is read-only for you unless your task says otherwise. Never request a Copilot review.
