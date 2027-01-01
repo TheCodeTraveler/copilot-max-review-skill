@@ -129,7 +129,7 @@ EOF
 # on resume: the finished agents, as the workflow's args. Verdicts are numbered by merged finding and designs by decision id, so they don't count without that file.
 for f in "$J"/review/round-<K>/results/*.json; do
   jq -cs --arg name "$(basename "$f" .json)" 'select(length==1 and .[0]!=null) | .[0] | {name: $name}
-    + if $name=="design-extract" then {decisions: (.decisions|arrays|map(.id))} elif $name=="merge" then {findings: (.findings|arrays|length)} else {} end' "$f" 2>/dev/null
+    + if $name=="design-extract" then {decisions: (.decisions|arrays|map(.id))} elif $name=="merge" then {findings: (.findings|arrays|map(.severity))} else {} end' "$f" 2>/dev/null
 done | jq -cs '(map(del(.name)) | add // {}) as $lists | {done: (map(.name)
     | if $lists.findings then . else map(select(test("^(refute|realism|reproduce)-|^report$")|not)) end
     | if $lists.decisions then . else map(select(startswith("design-")|not)) end)} + $lists'

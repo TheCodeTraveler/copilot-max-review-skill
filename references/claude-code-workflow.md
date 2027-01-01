@@ -128,7 +128,7 @@ const wave3 = await runInBatches('merge', [{ prompt: `Merge findings with the sa
   Findings: ${JSON.stringify(found)} ${RULES}`, opts: { label: 'merge', schema: FINDING } }, ...designers])
 if (!wave3) return pauseReport()
 const merged = wave3[0], designs = wave3.slice(1)
-const findings = merged.findings ?? Array.from({ length: args.findings }, (_, i) => ({ ...merged, jq: `.findings[${i}]` }))
+const findings = merged.findings ?? args.findings.map((severity, i) => ({ severity, ...merged, jq: `.findings[${i}]` }))
 
 phase('Verify')
 const judges = decisions.map((d, i) => ({ prompt: `Design judge. Rule keep, small change or change; a change must be worth its cost (code, tests, docs,
@@ -143,7 +143,7 @@ const verifiers = findings.flatMap((f, i) => [
   { prompt: `REALISM AND SEVERITY lens. Would a real app developer write or hit this? Calibrate severity by SKILL.md section 5;
     decide blocks_approval. Notes ${OUT}/verify-${i}-realism.md. ${JSON.stringify(f)} ${RULES}`,
     opts: { label: `realism:${i}`, schema: VERDICT } },
-  // High only: a REPRODUCE lens (label `reproduce:${i}`). The checklist model writes the smallest failing test on a scratch branch, the command runner
+  // High only (f.severity, also set after a resume): a REPRODUCE lens (label `reproduce:${i}`). The checklist model writes the smallest failing test on a scratch branch, the command runner
   // runs it, the judgment model reads the log.
 ])
 const wave4 = await runInBatches('verify', [...judges, ...verifiers])
