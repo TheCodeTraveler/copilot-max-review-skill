@@ -383,6 +383,12 @@ Stop the watcher when the PR is merged or closed, or the maintainer says stop. T
 
 ### 7a. Only Low suggestions or text fixes left: when to stop
 
+| Situation | Another round after Low fixes? | After fixes that change only text? |
+|---|---|---|
+| Another maintainer reviewed your PR with this skill | No | No |
+| This skill's loop, before the push | Yes, one more round is required | No |
+| GitHub Copilot's own review | Yes, until it finds nothing | Yes, until it finds nothing |
+
 **GitHub Copilot's own reviews: don't stop at Low issues.** When one runs, fix every real issue, Low ones included, push, and wait for its next review. If pushes don't start one, ask the maintainer to request it. Repeat until its review of the head has no issues. Copilot's reviewers are stronger than this skill's, so use them whenever they run. A wrong or exotic finding (section 5) gets a reply with the reason, is resolved, and needs no push.
 
 **This skill's own reviews and loop: stop as follows.** A review is clean when it reports no High, Medium or design finding, and none from an earlier review is still open. Decide that by the verified severity (section 5), not by the reviewer's badge or verdict color. If you rate a reviewer's High or Medium as Low, tell the maintainer which one and why before the merge. A clean review can still have Low suggestions. Implement them and push; the PR can then merge without another review.
